@@ -1,0 +1,5 @@
+# A: same visual-token cost as ours (256), low resolution. Ours must beat this.
+base: common.yaml
+base_model: google/paligemma2-3b-pt-224
+projector: original
+output_dir: outputs/a_224

@@ -1,0 +1,7 @@
+# C: 448 + LDP-v2 (1024 -> 256 tokens), warm start, no KD.
+base: common.yaml
+base_model: google/paligemma2-3b-pt-448
+projector: ldpv2
+visual_tokens: 256
+warm_start: true
+output_dir: outputs/c_ldpv2

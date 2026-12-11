@@ -1,0 +1,5 @@
+# B: uncompressed 448 (1024 visual tokens). Upper bound and the teacher.
+base: common.yaml
+base_model: google/paligemma2-3b-pt-448
+projector: original
+output_dir: outputs/b_448

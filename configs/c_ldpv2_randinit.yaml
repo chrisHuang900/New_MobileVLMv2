@@ -1,0 +1,6 @@
+# Ablation: LDP-v2 randomly initialised instead of warm-started.
+base: c_ldpv2.yaml
+warm_start: false
+output_dir: outputs/c_ldpv2_randinit
+train:
+  projector_lr: 1.0e-3       # random projector needs a larger LR to learn alignment from scratch

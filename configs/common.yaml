@@ -1,0 +1,27 @@
+# Shared by every experiment so A/B/C/D differ only in what their own file overrides.
+base_dtype: float32          # frozen weights; fp16 autocast still runs matmuls on tensor cores. float16 saves 6GB but risks Gemma2 overflow
+attn_implementation: eager   # Gemma2 attention softcapping is not supported by sdpa
+lora: {r: 16, alpha: 32, dropout: 0.05}
+
+data:
+  seed: 0
+  coco_root: /data/coco      # contains train2014/ and val2014/  (see scripts/download_coco.sh)
+  textvqa: null              # null = all 34,602
+  docvqa: null               # null = all 39,463
+  coco: 40000                # images sampled from Karpathy train+restval, one caption each
+
+train:
+  seed: 0
+  epochs: 1
+  per_device_batch_size: 4
+  grad_accum: 4              # x 2 GPUs -> effective batch 32
+  lr: 2.0e-4                 # LoRA
+  projector_lr: 1.0e-4
+  warmup_ratio: 0.03
+  weight_decay: 0.0
+  max_grad_norm: 1.0
+  amp: fp16                  # Turing has no bf16
+  gradient_checkpointing: true
+  num_workers: 8
+  log_every: 10
+  save_every: 500

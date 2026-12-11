@@ -1,0 +1,182 @@
+"""Datasets, prompts and collate functions shared by training, teacher extraction and evaluation.
+
+Every sample gets a stable `uid` ("<task>:<id>") so the teacher targets extracted
+by extract_teacher.py can be matched to the exact same text the student sees.
+Sample selection is deterministic given the config seed.
+"""
+import collections
+import os
+import random
+
+import torch
+from datasets import load_dataset
+from PIL import Image
+from torch.utils.data import Dataset
+
+TEXTVQA = "lmms-lab-encoder/textvqa"
+DOCVQA = "pixparse/docvqa-single-page-questions"
+COCO_KARPATHY = "yerevann/coco-karpathy"
+
+# PaliGemma pt checkpoints were pretrained with these task prefixes.
+VQA_PROMPT = "answer en {question}"
+CAPTION_PROMPT = "caption en"
+
+
+def _mode(answers):
+    return collections.Counter(a.strip() for a in answers).most_common(1)[0][0]
+
+
+class _HFImages:
+    """Lazily opened HF split; images are decoded only when indexed."""
+
+    def __init__(self, name, split):
+        self.name, self.split, self._ds = name, split, None
+
+    def __getitem__(self, i):
+        if self._ds is None:
+            self._ds = load_dataset(self.name, split=self.split)
+        return self._ds[i]["image"]
+
+
+def _textvqa(split, mode):
+    ds = load_dataset(TEXTVQA, split=split).remove_columns("image")
+    images = _HFImages(TEXTVQA, split)
+    items = []
+    for i, row in enumerate(ds):
+        items.append(dict(
+            uid=f"textvqa:{row['question_id']}", task="textvqa", image_ref=(images, i),
+            prompt=VQA_PROMPT.format(question=row["question"].strip()),
+            answer=_mode(row["answers"]) if mode == "train" else None,
+            refs=row["answers"],
+        ))
+    return items
+
+
+def _docvqa(split, mode):
+    ds = load_dataset(DOCVQA, split=split).select_columns(["question_id", "question", "answers"])
+    images = _HFImages(DOCVQA, split)
+    items = []
+    for i, row in enumerate(ds):
+        items.append(dict(
+            uid=f"docvqa:{row['question_id']}", task="docvqa", image_ref=(images, i),
+            prompt=VQA_PROMPT.format(question=row["question"].strip()),
+            answer=row["answers"][0].strip() if mode == "train" else None,
+            refs=row["answers"],
+        ))
+    return items
+
+
+def _coco(splits, mode, coco_root, seed):
+    rng = random.Random(seed)
+    items = []
+    for split in splits:
+        for row in load_dataset(COCO_KARPATHY, split=split):
+            caps = [c.strip() for c in row["sentences"]]
+            items.append(dict(
+                uid=f"coco:{row['cocoid']}", task="coco",
+                image_ref=os.path.join(coco_root, row["filepath"], row["filename"]),
+                prompt=CAPTION_PROMPT,
+                # One fixed caption per image so teacher and student see identical text.
+                answer=rng.choice(caps) if mode == "train" else None,
+                refs=caps,
+            ))
+    return items
+
+
+def _subsample(items, n, seed):
+    if n is None or n >= len(items):
+        return items
+    return random.Random(seed).sample(items, n)
+
+
+def build_train_items(data_cfg):
+    """data_cfg: {seed, coco_root, textvqa: N|null, docvqa: N|null, coco: N|null} (null = all, 0 = skip)."""
+    seed = data_cfg.get("seed", 0)
+    items = []
+    if data_cfg.get("textvqa", None) != 0:
+        items += _subsample(_textvqa("train", "train"), data_cfg.get("textvqa"), seed)
+    if data_cfg.get("docvqa", None) != 0:
+        items += _subsample(_docvqa("train", "train"), data_cfg.get("docvqa"), seed)
+    if data_cfg.get("coco", None) != 0:
+        items += _subsample(_coco(["train", "restval"], "train", data_cfg["coco_root"], seed), data_cfg.get("coco"), seed)
+    random.Random(seed).shuffle(items)
+    return items
+
+
+def build_eval_items(task, coco_root=None, limit=None):
+    if task == "textvqa":
+        items = _textvqa("validation", "eval")
+    elif task == "docvqa":
+        items = _docvqa("validation", "eval")
+    elif task == "coco":
+        items = _coco(["test"], "eval", coco_root, seed=0)
+    else:
+        raise ValueError(f"unknown task {task}")
+    return items[:limit] if limit else items
+
+
+class VLDataset(Dataset):
+    def __init__(self, items):
+        self.items = items
+
+    def __len__(self):
+        return len(self.items)
+
+    def __getitem__(self, i):
+        item = dict(self.items[i])
+        ref = item.pop("image_ref")
+        image = Image.open(ref) if isinstance(ref, str) else ref[0][ref[1]]
+        item["image"] = image.convert("RGB")
+        return item
+
+
+def text_positions(input_ids, attention_mask, image_token_id):
+    """Non-image, non-pad tokens (bos + prompt + '\\n' + answer + eos): identical for teacher and student."""
+    return attention_mask.bool() & (input_ids != image_token_id)
+
+
+def answer_positions(labels):
+    """Positions whose logits predict a supervised (answer) token, i.e. labels shifted left by one."""
+    pos = torch.zeros_like(labels, dtype=torch.bool)
+    pos[:, :-1] = labels[:, 1:] != -100
+    return pos
+
+
+def load_teacher_targets(teacher_dir, uid):
+    task, key = uid.split(":", 1)
+    # mmap: tensors the student does not use (e.g. hidden states for logit-only KD) are never read from disk.
+    return torch.load(os.path.join(teacher_dir, task, f"{key}.pt"), map_location="cpu", mmap=True)
+
+
+def make_train_collate(processor, teacher_dir=None, hidden_rows=None):
+    """hidden_rows: which stored teacher layers to load (indices into the stored [L, N, H]); None = no hidden KD."""
+    def collate(batch):
+        enc = processor(
+            text=["<image>" + b["prompt"] for b in batch], images=[b["image"] for b in batch],
+            suffix=[b["answer"] for b in batch], return_tensors="pt", padding="longest",
+            padding_side="right",  # HF forward uses arange positions, so pads must come last
+        )
+        enc["uids"] = [b["uid"] for b in batch]
+        if teacher_dir is not None:
+            # Teacher targets are stored per sample, already restricted to answer / text positions,
+            # so concatenating them in batch order matches a row-major boolean-mask select on the student.
+            t = [load_teacher_targets(teacher_dir, uid) for uid in enc["uids"]]
+            enc["t_topk_val"] = torch.cat([x["topk_val"] for x in t])
+            enc["t_topk_idx"] = torch.cat([x["topk_idx"] for x in t])
+            if hidden_rows:
+                enc["t_hidden"] = torch.cat([x["hidden"][hidden_rows] for x in t], dim=1)  # [L, N_txt, H]
+        return enc
+
+    return collate
+
+
+def make_eval_collate(processor):
+    def collate(batch):
+        enc = processor(
+            text=["<image>" + b["prompt"] for b in batch], images=[b["image"] for b in batch],
+            return_tensors="pt", padding="longest", padding_side="left",  # generate() needs left padding
+        )
+        enc["meta"] = [{k: b[k] for k in ("uid", "task", "refs")} for b in batch]
+        return enc
+
+    return collate

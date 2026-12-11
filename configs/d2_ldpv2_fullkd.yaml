@@ -1,0 +1,6 @@
+# D2 (Ours): C + logit KD + hidden-state KD on text positions from B.
+base: d1_ldpv2_logitkd.yaml
+output_dir: outputs/d2_ldpv2_fullkd
+kd:
+  hidden_weight: 1.0
+  hidden_layers: [6, 13, 19, 25]   # must be a subset of what extract_teacher.py stored

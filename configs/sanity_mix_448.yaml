@@ -1,0 +1,5 @@
+# Pipeline sanity check only: Google's mix checkpoint was trained on these exact tasks/prefixes,
+# so zero-shot evaluation must give clearly non-trivial scores. Near-zero = the eval pipeline is broken.
+base: b_448.yaml
+base_model: google/paligemma2-3b-mix-448
+output_dir: outputs/sanity_mix448

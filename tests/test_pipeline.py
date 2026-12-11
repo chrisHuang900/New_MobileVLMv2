@@ -1,0 +1,89 @@
+"""End-to-end check on tiny random models (runs on a laptop GPU or CPU in ~1 min):
+teacher train -> extract -> student (LDP-v2 + logit & hidden KD) train -> resume -> eval -> speed bench.
+
+    HF_HUB_OFFLINE=1 python tests/test_pipeline.py WORK_DIR
+"""
+import copy
+import json
+import os
+import sys
+
+import torch
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import evaluate  # noqa: E402
+import extract_teacher  # noqa: E402
+import train  # noqa: E402
+from make_tiny import make  # noqa: E402
+
+work = sys.argv[1]
+os.makedirs(work, exist_ok=True)
+base_112 = make(work, 112)
+
+items = []
+for i in range(12):
+    path = os.path.join(work, f"img{i}.png")
+    Image.new("RGB", (200 + 10 * i, 150), (20 * i, 80, 160)).save(path)
+    task = ["textvqa", "docvqa", "coco"][i % 3]
+    prompt = "caption en" if task == "coco" else f"answer en what is number {i}?"
+    answer = f"a picture of thing number {i}" if task == "coco" else str(i)
+    items.append(dict(uid=f"{task}:{i}", task=task, image_ref=path, prompt=prompt, answer=answer,
+                      refs=[answer] * (10 if task == "textvqa" else 3)))
+
+amp = "fp16" if torch.cuda.is_available() else "no"
+common = dict(
+    base_dtype="float32", attn_implementation="eager", lora=dict(r=4, alpha=8, dropout=0.0),
+    data=dict(seed=0, fake=True),
+    train=dict(seed=0, epochs=1, max_steps=4, per_device_batch_size=2, grad_accum=2, lr=1e-3,
+               projector_lr=1e-3, amp=amp, num_workers=0, log_every=1, save_every=2),
+)
+teacher_cfg = dict(copy.deepcopy(common), base_model=base_112, projector="original",
+                   output_dir=os.path.join(work, "teacher"))
+train.main(teacher_cfg, items)
+ckpt = os.path.join(work, "teacher", "final")
+assert os.path.exists(os.path.join(ckpt, "adapter_model.safetensors"))
+
+tdir = os.path.join(work, "teacher_targets")
+extract_teacher.main(teacher_cfg, ckpt, tdir, layers=[1, 2, 4], topk=8, batch_size=3, num_workers=0, items=items)
+t = torch.load(os.path.join(tdir, "textvqa", "0.pt"))
+print({k: (tuple(v.shape), v.dtype) for k, v in t.items()})
+assert t["topk_val"].shape[1] == 8 and t["hidden"].shape[0] == 3 and t["hidden"].dtype == torch.bfloat16
+
+student_cfg = dict(copy.deepcopy(common), base_model=base_112, projector="ldpv2", visual_tokens=16, warm_start=True,
+                   output_dir=os.path.join(work, "student"),
+                   kd=dict(teacher_dir=tdir, ce_weight=0.5, logit_weight=0.5, temperature=2.0,
+                           hidden_weight=1.0, hidden_layers=[2, 4]))
+train.main(student_cfg, items)
+
+# Resume: a longer run in the same dir must continue from step 4, not restart.
+student_cfg["train"]["max_steps"] = 6
+train.main(student_cfg, items)
+state = torch.load(os.path.join(work, "student", "resume_state.pt"), weights_only=False)
+assert state["step"] == 6, state["step"]
+
+# Mismatched data config must be refused.
+bad = copy.deepcopy(student_cfg)
+bad["data"]["seed"] = 1
+bad["output_dir"] = os.path.join(work, "bad")
+try:
+    train.main(bad, items)
+    raise SystemExit("data mismatch was not detected")
+except AssertionError as e:
+    print("mismatch correctly refused:", str(e)[:60])
+
+eval_items = {task: [dict(it, answer=None) for it in items if it["task"] == task] for task in ("textvqa", "docvqa", "coco")}
+evaluate.main(student_cfg, os.path.join(work, "student", "final"), ["textvqa", "docvqa", "coco"], None, 4,
+              os.path.join(work, "student"), items_by_task=eval_items)
+summary = json.load(open(os.path.join(work, "student", "eval", "summary.json")))
+print("eval summary:", summary)
+assert set(summary) == {"textvqa", "docvqa", "coco"}
+
+if torch.cuda.is_available():
+    import bench_speed
+
+    for cfg in (teacher_cfg, student_cfg):
+        print(bench_speed.bench(cfg, torch.float16, warmup=1, runs=3, decode_tokens=4))
+print("PIPELINE OK")
