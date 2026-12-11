@@ -66,6 +66,18 @@ def _docvqa(split, mode):
     return items
 
 
+def _coco_path(coco_root, row):
+    """Karpathy rows name 2014 files; COCO 2017 holds the same images as <cocoid:012d>.jpg in train2017/val2017."""
+    p2014 = os.path.join(coco_root, row["filepath"], row["filename"])
+    if os.path.exists(p2014):
+        return p2014
+    for d in ("train2017", "val2017"):
+        p = os.path.join(coco_root, d, f"{row['cocoid']:012d}.jpg")
+        if os.path.exists(p):
+            return p
+    raise FileNotFoundError(f"COCO image {row['cocoid']} not found under {coco_root} (tried 2014 and 2017 layouts)")
+
+
 def _coco(splits, mode, coco_root, seed):
     rng = random.Random(seed)
     items = []
@@ -74,7 +86,7 @@ def _coco(splits, mode, coco_root, seed):
             caps = [c.strip() for c in row["sentences"]]
             items.append(dict(
                 uid=f"coco:{row['cocoid']}", task="coco",
-                image_ref=os.path.join(coco_root, row["filepath"], row["filename"]),
+                image_ref=_coco_path(coco_root, row),
                 prompt=CAPTION_PROMPT,
                 # One fixed caption per image so teacher and student see identical text.
                 answer=rng.choice(caps) if mode == "train" else None,

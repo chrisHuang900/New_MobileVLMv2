@@ -5,7 +5,7 @@ lora: {r: 16, alpha: 32, dropout: 0.05}
 
 data:
   seed: 0
-  coco_root: /data/coco      # contains train2014/ and val2014/  (see scripts/download_coco.sh)
+  coco_root: /data/coco      # contains train2017/ + val2017/ (or train2014/ + val2014/, see scripts/download_coco.sh)
   textvqa: null              # null = all 34,602
   docvqa: null               # null = all 39,463
   coco: 40000                # images sampled from Karpathy train+restval, one caption each
