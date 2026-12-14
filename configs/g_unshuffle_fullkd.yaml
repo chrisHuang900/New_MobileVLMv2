@@ -1,0 +1,10 @@
+# G: F + logit KD + hidden-state KD from B (same KD settings as D2). Compare with F.
+base: f_ldpv2_unshuffle.yaml
+output_dir: outputs/g_unshuffle_fullkd
+kd:
+  teacher_dir: outputs/teacher_b448
+  ce_weight: 0.5
+  logit_weight: 0.5
+  temperature: 2.0
+  hidden_weight: 1.0
+  hidden_layers: [6, 13, 19, 25]

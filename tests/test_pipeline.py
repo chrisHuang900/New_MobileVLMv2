@@ -103,6 +103,24 @@ summary = json.load(open(os.path.join(work, "student", "eval", "summary.json")))
 print("eval summary:", summary)
 assert set(summary) == {"textvqa", "docvqa", "coco"}
 
+# Pixel-unshuffle LDP-v2: its warm start must equal the avgpool path exactly; then train (with KD) and eval it.
+from mobilevlm.projector import LDPv2Projector  # noqa: E402
+
+orig = torch.nn.Module()
+orig.linear = torch.nn.Linear(32, 64)
+feats = torch.randn(2, 64, 32)
+p_avg, p_un = LDPv2Projector(32, 64, 16), LDPv2Projector(32, 64, 16, "unshuffle", in_tokens=64)
+p_avg.warm_start(orig)
+p_un.warm_start(orig)
+diff = (p_avg(feats) - p_un(feats)).abs().max().item()
+print("unshuffle vs avgpool warm start max diff:", diff)
+assert diff < 1e-5, diff
+unshuf_cfg = dict(copy.deepcopy(student_cfg), downsample="unshuffle", output_dir=os.path.join(work, "unshuffle"))
+unshuf_cfg["train"]["max_steps"] = 2
+train.main(unshuf_cfg, items)
+evaluate.main(unshuf_cfg, os.path.join(work, "unshuffle", "final"), ["textvqa"], None, 4,
+              os.path.join(work, "unshuffle"), items_by_task={"textvqa": eval_items["textvqa"]})
+
 if torch.cuda.is_available():
     import bench_speed
 

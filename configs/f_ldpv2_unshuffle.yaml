@@ -1,0 +1,5 @@
+# F: C with pixel unshuffle instead of 2x2 average pooling (still 256 tokens, same LLM cost).
+# Warm start makes step 0 identical to C; compare F vs C to see whether avgpool is the bottleneck.
+base: c_ldpv2.yaml
+downsample: unshuffle
+output_dir: outputs/f_ldpv2_unshuffle

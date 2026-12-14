@@ -32,7 +32,8 @@ def set_visual_tokens(model, processor, n):
 def build_model(cfg, dtype=None):
     """Base PaliGemma2 with the projector the config asks for (no LoRA yet).
 
-    cfg keys: base_model, projector ('original' | 'ldpv2'), visual_tokens, warm_start, attn_implementation.
+    cfg keys: base_model, projector ('original' | 'ldpv2'), visual_tokens, downsample ('avgpool' | 'unshuffle'),
+    warm_start, attn_implementation.
     """
     dtype = dtype or DTYPES[cfg.get("base_dtype", "float32")]
     model = PaliGemmaForConditionalGeneration.from_pretrained(
@@ -44,7 +45,10 @@ def build_model(cfg, dtype=None):
 
     if cfg.get("projector", "original") == "ldpv2":
         old = model.model.multi_modal_projector
-        new = LDPv2Projector(old.linear.in_features, old.linear.out_features, cfg["visual_tokens"])
+        vc = model.config.vision_config
+        new = LDPv2Projector(old.linear.in_features, old.linear.out_features, cfg["visual_tokens"],
+                             downsample=cfg.get("downsample", "avgpool"),
+                             in_tokens=(vc.image_size // vc.patch_size) ** 2)
         if cfg.get("warm_start", True):
             new.warm_start(old)
         model.model.multi_modal_projector = new.to(dtype)

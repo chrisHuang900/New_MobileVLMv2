@@ -7,6 +7,13 @@ PEG's conv is zero-initialised, so at step 0 the output is exactly
 "average of every 2x2 block of the original visual tokens" and the LLM already
 understands it. With warm_start=False everything is randomly initialised
 (used for the warm-start ablation).
+
+downsample="unshuffle" replaces the fixed average pooling with pixel unshuffle
+(space-to-depth): each 2x2 block of SigLIP features is concatenated into one
+4*1152-dim vector and a learnable Linear 4608 -> 2304 does projection and
+downsampling together. Average pooling discards the differences between
+neighbouring patches (fine text strokes); here the Linear can learn to keep them.
+Warm start uses [W/4, W/4, W/4, W/4], which equals the avgpool path exactly.
 """
 import math
 
@@ -16,24 +23,44 @@ import torch.nn.functional as F
 
 
 class LDPv2Projector(nn.Module):
-    def __init__(self, in_dim: int, out_dim: int, out_tokens: int = 256):
+    def __init__(self, in_dim: int, out_dim: int, out_tokens: int = 256, downsample: str = "avgpool",
+                 in_tokens: int = None):
         super().__init__()
         side = math.isqrt(out_tokens)
         assert side * side == out_tokens, f"out_tokens must be a square number, got {out_tokens}"
+        assert downsample in ("avgpool", "unshuffle"), downsample
         self.out_side = side
-        # Named `linear` like PaliGemmaMultiModalProjector so its weights load 1:1.
-        self.linear = nn.Linear(in_dim, out_dim, bias=True)
+        self.downsample = downsample
+        self.k = 1
+        if downsample == "unshuffle":
+            side_in = math.isqrt(in_tokens)
+            assert side_in * side_in == in_tokens and side_in % side == 0, \
+                f"unshuffle needs a square input grid divisible by the output grid, got {in_tokens} -> {out_tokens}"
+            self.k = side_in // side
+        # Named `linear` like PaliGemmaMultiModalProjector so its weights load 1:1 (avgpool mode).
+        self.linear = nn.Linear(in_dim * self.k * self.k, out_dim, bias=True)
         self.peg = nn.Conv2d(out_dim, out_dim, kernel_size=3, padding=1, groups=out_dim, bias=True)
 
     @torch.no_grad()
     def warm_start(self, pretrained_projector: nn.Module):
         """Copy PaliGemma's projector weights and zero the PEG so the output starts as pooled original tokens."""
-        self.linear.load_state_dict(pretrained_projector.linear.state_dict())
+        w, b = pretrained_projector.linear.weight, pretrained_projector.linear.bias
+        # unshuffle: one copy of W per position in the k x k block, scaled 1/k^2 -> W @ mean(block) + b.
+        self.linear.weight.copy_(torch.cat([w] * (self.k * self.k), dim=1) / (self.k * self.k))
+        self.linear.bias.copy_(b)
         nn.init.zeros_(self.peg.weight)
         nn.init.zeros_(self.peg.bias)
 
     def forward(self, image_features: torch.Tensor) -> torch.Tensor:
         # image_features: [B, N, in_dim] from SigLIP, N = side_in ** 2
+        if self.downsample == "unshuffle":
+            b, n, c = image_features.shape
+            s, k = self.out_side, self.k
+            # [B, s*k, s*k, C] -> [B, s, s, k*k*C]; the k*k block is laid out (row, col) then channels.
+            x = image_features.reshape(b, s, k, s, k, c).permute(0, 1, 3, 2, 4, 5).reshape(b, s * s, k * k * c)
+            x = self.linear(x).transpose(1, 2).reshape(b, -1, s, s)
+            x = x + self.peg(x)
+            return x.flatten(2).transpose(1, 2)
         x = self.linear(image_features)
         b, n, c = x.shape
         side_in = math.isqrt(n)
