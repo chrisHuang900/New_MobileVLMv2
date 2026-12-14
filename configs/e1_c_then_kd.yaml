@@ -1,0 +1,8 @@
+# E1: two-stage. Start from trained C, then one more epoch with logit + hidden KD (same KD as D2).
+# Compare with E2, which gets the same extra epoch without KD.
+base: d2_ldpv2_fullkd.yaml
+init_from: outputs/c_ldpv2/final
+output_dir: outputs/e1_c_then_kd
+train:
+  lr: 1.0e-4                 # half of stage 1: the model is already fine-tuned
+  projector_lr: 5.0e-5

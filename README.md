@@ -38,7 +38,7 @@ tests/test_pipeline.py   迷你隨機模型跑完整流程（筆電即可）
 python3 -m venv .venv && source .venv/bin/activate
 pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cu130
 pip install -r requirements.txt
-huggingface-cli login        # PaliGemma2 是 gated model
+hf auth login                # PaliGemma2 是 gated model（pt-224、pt-448、mix-448 都要各自同意授權）
 python -c "import torch; print(torch.cuda.get_arch_list())"   # 要包含 sm_75
 ```
 

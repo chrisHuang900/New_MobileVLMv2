@@ -53,6 +53,10 @@ def build_model(cfg, dtype=None):
 
 
 def add_lora(model, cfg):
+    if cfg.get("init_from"):
+        # Two-stage runs: continue from a trained adapter + projector; optimizer and schedule start fresh.
+        model.model.multi_modal_projector.float()
+        return PeftModel.from_pretrained(model, cfg["init_from"], is_trainable=True)
     lora = cfg.get("lora", {})
     peft_cfg = LoraConfig(
         r=lora.get("r", 16), lora_alpha=lora.get("alpha", 32), lora_dropout=lora.get("dropout", 0.05),

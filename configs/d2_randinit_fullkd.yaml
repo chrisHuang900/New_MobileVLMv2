@@ -1,0 +1,10 @@
+# Ablation: randomly initialised LDP-v2 + logit KD + hidden-state KD (compare with c_ldpv2_randinit).
+base: c_ldpv2_randinit.yaml
+output_dir: outputs/d2_randinit_fullkd
+kd:
+  teacher_dir: outputs/teacher_b448
+  ce_weight: 0.5
+  logit_weight: 0.5
+  temperature: 2.0
+  hidden_weight: 1.0
+  hidden_layers: [6, 13, 19, 25]

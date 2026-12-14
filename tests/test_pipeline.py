@@ -74,6 +74,28 @@ try:
 except AssertionError as e:
     print("mismatch correctly refused:", str(e)[:60])
 
+# Teacher vs its own targets must be ~identical; this checks alignment on the diagnose path.
+import diagnose_kd  # noqa: E402
+
+dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+self_check = diagnose_kd.diagnose(teacher_cfg, ckpt, tdir, len(items), 5, dev, items=items)
+print("teacher vs own targets:", self_check)
+assert self_check["top1_agree_with_teacher"] > 0.99 and max(self_check["hidden_cos_dist"].values()) < 1e-3
+print("student vs teacher:", diagnose_kd.diagnose(student_cfg, os.path.join(work, "student", "final"), tdir,
+                                                  len(items), 5, dev, items=items))
+
+# Two-stage: init_from must load the trained adapter + projector (lr=0 -> saved weights unchanged).
+from safetensors.torch import load_file  # noqa: E402
+
+stage2 = dict(copy.deepcopy(student_cfg), init_from=os.path.join(work, "student", "final"),
+              output_dir=os.path.join(work, "stage2"))
+stage2["train"].update(max_steps=2, lr=0.0, projector_lr=0.0, warmup_ratio=0.0)
+train.main(stage2, items)
+a = load_file(os.path.join(work, "student", "final", "adapter_model.safetensors"))
+b = load_file(os.path.join(work, "stage2", "final", "adapter_model.safetensors"))
+assert a.keys() == b.keys() and all(torch.equal(a[k], b[k]) for k in a), "init_from did not load the checkpoint"
+print("init_from OK:", len(a), "tensors")
+
 eval_items = {task: [dict(it, answer=None) for it in items if it["task"] == task] for task in ("textvqa", "docvqa", "coco")}
 evaluate.main(student_cfg, os.path.join(work, "student", "final"), ["textvqa", "docvqa", "coco"], None, 4,
               os.path.join(work, "student"), items_by_task=eval_items)

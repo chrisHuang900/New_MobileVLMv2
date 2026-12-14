@@ -79,7 +79,7 @@ if __name__ == "__main__":
     ap.add_argument("--zero_shot", action="store_true", help="evaluate the base checkpoint without an adapter")
     ap.add_argument("--tasks", nargs="+", default=["textvqa", "docvqa", "coco"])
     ap.add_argument("--limit", type=int, help="first N samples per task (quick checks)")
-    ap.add_argument("--batch_size", type=int, default=16)
+    ap.add_argument("--batch_size", type=int, default=4)  # 16 OOMs at 448 on 24GB
     ap.add_argument("--out", help="default: the config's output_dir (or <output_dir>_zeroshot)")
     args = ap.parse_args()
     if not args.ckpt and not args.zero_shot:

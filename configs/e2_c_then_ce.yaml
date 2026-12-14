@@ -1,0 +1,7 @@
+# E2: control for E1. Start from trained C, one more epoch with CE only.
+base: c_ldpv2.yaml
+init_from: outputs/c_ldpv2/final
+output_dir: outputs/e2_c_then_ce
+train:
+  lr: 1.0e-4
+  projector_lr: 5.0e-5

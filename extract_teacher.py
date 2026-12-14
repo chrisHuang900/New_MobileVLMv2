@@ -65,7 +65,7 @@ def main(cfg, ckpt, out_dir, layers, topk, batch_size, num_workers=8, items=None
             os.replace(path + ".tmp", path)
         if i % 50 == 0:
             print(f"[rank {state.process_index}] batch {i}/{len(dl)}")
-    state.wait_for_everyone()
+    # No final barrier: ranks finish at different times and a long wait trips the NCCL watchdog (SIGABRT).
 
 
 if __name__ == "__main__":
