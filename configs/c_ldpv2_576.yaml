@@ -1,0 +1,5 @@
+# Token-budget sweep: C with 576 visual tokens (24x24) instead of 256. 1024 -> 576 is still compression.
+# 32 is not divisible by 24, so the projector falls back to adaptive average pooling.
+base: c_ldpv2.yaml
+visual_tokens: 576
+output_dir: outputs/c_ldpv2_576
