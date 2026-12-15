@@ -61,8 +61,11 @@ def anls(pred, gts, threshold=0.5):
     return best
 
 
-def cider(preds, refs):
-    """preds: {id: str}, refs: {id: [str]} -> CIDEr-D x 100 (as reported in papers)."""
+def cider(preds, refs, per_image=False):
+    """preds: {id: str}, refs: {id: [str]} -> CIDEr-D x 100 (as reported in papers).
+
+    per_image=True returns {id: score x 100}; their mean is the corpus score (used for bootstrap tests).
+    """
     from pycocoevalcap.cider.cider import Cider
 
     gts = {k: [{"caption": c} for c in v] for k, v in refs.items()}
@@ -80,7 +83,9 @@ def cider(preds, refs):
 
         gts = {k: simple(v) for k, v in gts.items()}
         res = {k: simple(v) for k, v in res.items()}
-    score, _ = Cider().compute_score(gts, res)
+    score, scores = Cider().compute_score(gts, res)
+    if per_image:
+        return {k: 100 * float(v) for k, v in zip(gts.keys(), scores)}
     return 100 * score
 
 

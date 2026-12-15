@@ -1,0 +1,12 @@
+# A-KD: the 224 model as student, distilled from B (448) with the same KD settings as D2.
+# Completes the 2x2 {224, 448+LDP-v2} x {CE, KD}. KD aligns answer logits and text-position hidden states,
+# which are identical for 224 and 448 inputs, so B's existing targets are reused.
+base: a_224.yaml
+output_dir: outputs/a_224_fullkd
+kd:
+  teacher_dir: outputs/teacher_b448
+  ce_weight: 0.5
+  logit_weight: 0.5
+  temperature: 2.0
+  hidden_weight: 1.0
+  hidden_layers: [6, 13, 19, 25]
