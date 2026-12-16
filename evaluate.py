@@ -18,13 +18,25 @@ from torch.utils.data import DataLoader
 
 from mobilevlm.config import load_config
 from mobilevlm.data import VLDataset, build_eval_items, make_eval_collate
-from mobilevlm.metrics import anls, cider, vqa_accuracy
+from mobilevlm.metrics import anls, cider, pope_metrics, pope_yes, vqa_accuracy
 from mobilevlm.model import build_model, load_trained
 
-MAX_NEW_TOKENS = {"textvqa": 16, "docvqa": 32, "coco": 48}
+MAX_NEW_TOKENS = {"textvqa": 16, "docvqa": 32, "coco": 48, "pope": 4}
+
+
+def pope_details(preds):
+    """POPE metrics per category (adversarial / popular / random) and averaged over them."""
+    out = {}
+    for cat in sorted({p["refs"][1] for p in preds}):
+        sub = [p for p in preds if p["refs"][1] == cat]
+        out[cat] = pope_metrics([pope_yes(p["pred"]) for p in sub], [p["refs"][0] == "yes" for p in sub])
+    out["average"] = {k: sum(out[c][k] for c in list(out)) / len(out) for k in next(iter(out.values()))}
+    return out
 
 
 def score(task, preds):
+    if task == "pope":
+        return pope_details(preds)["average"]["f1"]
     if task == "textvqa":
         return 100 * sum(vqa_accuracy(p["pred"], p["refs"]) for p in preds) / len(preds)
     if task == "docvqa":
@@ -63,8 +75,11 @@ def main(cfg, ckpt, tasks, limit, batch_size, out_dir, items_by_task=None):
         if state.is_main_process:
             s = score(task, preds)
             print(f"== {task}: {s:.2f} on {len(preds)} samples")
+            extra = {"details": pope_details(preds)} if task == "pope" else {}
+            if extra:
+                print(json.dumps(extra["details"]["average"]))
             with open(os.path.join(out_dir, "eval", f"{task}.json"), "w") as f:
-                json.dump({"score": s, "n": len(preds), "ckpt": ckpt, "predictions": preds}, f, indent=1)
+                json.dump({"score": s, "n": len(preds), "ckpt": ckpt, **extra, "predictions": preds}, f, indent=1)
             summary = json.load(open(summary_path)) if os.path.exists(summary_path) else {}
             summary[task] = {"score": s, "n": len(preds), "ckpt": ckpt}
             with open(summary_path, "w") as f:
@@ -77,7 +92,7 @@ if __name__ == "__main__":
     ap.add_argument("config")
     ap.add_argument("--ckpt", help="trained adapter dir, e.g. outputs/b_448/final")
     ap.add_argument("--zero_shot", action="store_true", help="evaluate the base checkpoint without an adapter")
-    ap.add_argument("--tasks", nargs="+", default=["textvqa", "docvqa", "coco"])
+    ap.add_argument("--tasks", nargs="+", default=["textvqa", "docvqa", "coco"], help="also: pope")
     ap.add_argument("--limit", type=int, help="first N samples per task (quick checks)")
     ap.add_argument("--batch_size", type=int, default=4)  # 16 OOMs at 448 on 24GB
     ap.add_argument("--out", help="default: the config's output_dir (or <output_dir>_zeroshot)")

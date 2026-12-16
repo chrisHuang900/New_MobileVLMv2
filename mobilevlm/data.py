@@ -16,6 +16,7 @@ from torch.utils.data import Dataset
 TEXTVQA = "lmms-lab-encoder/textvqa"
 DOCVQA = "pixparse/docvqa-single-page-questions"
 COCO_KARPATHY = "yerevann/coco-karpathy"
+POPE = "lmms-lab-encoder/POPE"  # 9,000 yes/no object-existence questions on COCO val2014 (adversarial/popular/random)
 
 # PaliGemma pt checkpoints were pretrained with these task prefixes.
 VQA_PROMPT = "answer en {question}"
@@ -95,6 +96,15 @@ def _coco(splits, mode, coco_root, seed):
     return items
 
 
+def _pope():
+    ds = load_dataset(POPE, split="test").remove_columns("image")
+    images = _HFImages(POPE, "test")
+    return [dict(uid=f"pope:{row['id']}", task="pope", image_ref=(images, i),
+                 prompt=VQA_PROMPT.format(question=row["question"].strip()), answer=None,
+                 refs=[row["answer"].strip().lower(), row["category"]])  # [gold yes/no, POPE category]
+            for i, row in enumerate(ds)]
+
+
 def _subsample(items, n, seed):
     if n is None or n >= len(items):
         return items
@@ -122,6 +132,8 @@ def build_eval_items(task, coco_root=None, limit=None):
         items = _docvqa("validation", "eval")
     elif task == "coco":
         items = _coco(["test"], "eval", coco_root, seed=0)
+    elif task == "pope":
+        items = _pope()
     else:
         raise ValueError(f"unknown task {task}")
     return items[:limit] if limit else items

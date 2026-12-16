@@ -41,25 +41,36 @@ def timed(fn, warmup, runs):
 
 
 @torch.no_grad()
-def bench(cfg, dtype, warmup, runs, decode_tokens):
-    model, processor = build_model(cfg, dtype=dtype)
-    model.to("cuda").eval()
+def bench(cfg, dtype, warmup, runs, decode_tokens, batch_size=1, model=None, processor=None):
+    """batch_size identical requests at once: shows KV-cache / attention memory that batch 1 hides behind weights."""
+    if model is None:
+        model, processor = build_model(cfg, dtype=dtype)
+        model.to("cuda").eval()
     image = Image.new("RGB", (640, 480), (128, 128, 128))
-    inputs = processor(text="<image>answer en what is written on the sign?", images=image,
-                       return_tensors="pt").to("cuda", dtype)
+    inputs = processor(text=["<image>answer en what is written on the sign?"] * batch_size,
+                       images=[image] * batch_size, return_tensors="pt").to("cuda", dtype)
     inputs["input_ids"] = inputs["input_ids"].long()
     seq_len = inputs["input_ids"].shape[1]
-
-    ttft, out = timed(lambda: model(**inputs, use_cache=True), warmup, runs)
-    kv = cache_bytes(out.cache)
-    gen = lambda: model.generate(**inputs, max_new_tokens=decode_tokens, min_new_tokens=decode_tokens, do_sample=False)
-    total, _ = timed(gen, 1, max(3, runs // 4))
-    torch.cuda.reset_peak_memory_stats()
-    gen()
+    row = {"config": cfg["output_dir"], "batch_size": batch_size, "visual_tokens": processor.image_seq_length,
+           "prefill_len": seq_len}
+    try:
+        torch.cuda.empty_cache()
+        ttft, out = timed(lambda: model(**inputs, use_cache=True), warmup, runs)
+        kv = cache_bytes(out.cache)
+        del out
+        gen = lambda: model.generate(**inputs, max_new_tokens=decode_tokens, min_new_tokens=decode_tokens,
+                                     do_sample=False)
+        total, _ = timed(gen, 1, max(3, runs // 4))
+        torch.cuda.reset_peak_memory_stats()
+        gen()
+    except torch.OutOfMemoryError:
+        torch.cuda.empty_cache()
+        return {**row, "oom": True}
+    decode_s = max(total - ttft, 1e-9)
     return {
-        "config": cfg["output_dir"], "visual_tokens": processor.image_seq_length, "prefill_len": seq_len,
-        "ttft_ms": 1000 * ttft, "kv_cache_MB": kv / 2**20,
-        "decode_tok_per_s": (decode_tokens - 1) / max(total - ttft, 1e-9),
+        **row, "ttft_ms": 1000 * ttft, "kv_cache_MB": kv / 2**20,
+        "decode_tok_per_s": (decode_tokens - 1) / decode_s,  # per request
+        "throughput_tok_per_s": batch_size * decode_tokens / total,  # all requests, prefill included
         "peak_mem_GB": torch.cuda.max_memory_allocated() / 2**30,
     }
 
@@ -71,13 +82,19 @@ if __name__ == "__main__":
     ap.add_argument("--warmup", type=int, default=3)
     ap.add_argument("--runs", type=int, default=20)
     ap.add_argument("--decode_tokens", type=int, default=32)
+    ap.add_argument("--batch_sizes", type=int, nargs="+", default=[1])
     ap.add_argument("--out", default="outputs/bench_speed.json")
     args = ap.parse_args()
     dtype = getattr(torch, args.dtype)
     rows = []
     for path in args.configs:
-        rows.append(bench(load_config(path), dtype, args.warmup, args.runs, args.decode_tokens))
-        print(json.dumps(rows[-1]))
+        cfg = load_config(path)
+        model, processor = build_model(cfg, dtype=dtype)
+        model.to("cuda").eval()
+        for bs in args.batch_sizes:
+            rows.append(bench(cfg, dtype, args.warmup, args.runs, args.decode_tokens, bs, model, processor))
+            print(json.dumps(rows[-1]), flush=True)
+        del model
         torch.cuda.empty_cache()
     with open(args.out, "w") as f:
         json.dump(rows, f, indent=2)

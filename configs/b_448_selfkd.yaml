@@ -1,0 +1,11 @@
+# Self-distillation: same architecture as the teacher (448, 1024 tokens, no compression), distilled from B
+# with the same KD settings as D2. Shows how much KD can give in this setup without any compression.
+base: b_448.yaml
+output_dir: outputs/b_448_selfkd
+kd:
+  teacher_dir: outputs/teacher_b448
+  ce_weight: 0.5
+  logit_weight: 0.5
+  temperature: 2.0
+  hidden_weight: 1.0
+  hidden_layers: [6, 13, 19, 25]

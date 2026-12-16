@@ -97,11 +97,16 @@ assert a.keys() == b.keys() and all(torch.equal(a[k], b[k]) for k in a), "init_f
 print("init_from OK:", len(a), "tensors")
 
 eval_items = {task: [dict(it, answer=None) for it in items if it["task"] == task] for task in ("textvqa", "docvqa", "coco")}
-evaluate.main(student_cfg, os.path.join(work, "student", "final"), ["textvqa", "docvqa", "coco"], None, 4,
+eval_items["pope"] = [dict(it, uid=f"pope:{i}", task="pope", prompt="answer en is there a dog in the image?",
+                           answer=None, refs=["yes" if i % 2 else "no", ["random", "popular"][i % 2]])
+                      for i, it in enumerate(items)]
+evaluate.main(student_cfg, os.path.join(work, "student", "final"), ["textvqa", "docvqa", "coco", "pope"], None, 4,
               os.path.join(work, "student"), items_by_task=eval_items)
 summary = json.load(open(os.path.join(work, "student", "eval", "summary.json")))
 print("eval summary:", summary)
-assert set(summary) == {"textvqa", "docvqa", "coco"}
+assert set(summary) == {"textvqa", "docvqa", "coco", "pope"}
+pope = json.load(open(os.path.join(work, "student", "eval", "pope.json")))["details"]
+assert set(pope) == {"random", "popular", "average"}, pope
 
 # Pixel-unshuffle LDP-v2: its warm start must equal the avgpool path exactly; then train (with KD) and eval it.
 from mobilevlm.projector import LDPv2Projector  # noqa: E402
@@ -125,5 +130,6 @@ if torch.cuda.is_available():
     import bench_speed
 
     for cfg in (teacher_cfg, student_cfg):
-        print(bench_speed.bench(cfg, torch.float16, warmup=1, runs=3, decode_tokens=4))
+        for bs in (1, 4):
+            print(bench_speed.bench(cfg, torch.float16, warmup=1, runs=3, decode_tokens=4, batch_size=bs))
 print("PIPELINE OK")

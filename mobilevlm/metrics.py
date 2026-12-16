@@ -89,6 +89,25 @@ def cider(preds, refs, per_image=False):
     return 100 * score
 
 
+def pope_yes(pred):
+    """POPE answers are parsed by their first word; anything but 'yes' counts as 'no' (standard practice)."""
+    words = re.sub(r"[^\w\s]", " ", pred.lower()).split()
+    return bool(words) and words[0] == "yes"
+
+
+def pope_metrics(preds, golds):
+    """preds / golds: lists of bools (True = yes). Returns accuracy, precision, recall, F1, yes-ratio (x 100)."""
+    tp = sum(p and g for p, g in zip(preds, golds))
+    fp = sum(p and not g for p, g in zip(preds, golds))
+    fn = sum(g and not p for p, g in zip(preds, golds))
+    n = len(preds)
+    prec = tp / (tp + fp) if tp + fp else 0.0
+    rec = tp / (tp + fn) if tp + fn else 0.0
+    f1 = 2 * prec * rec / (prec + rec) if prec + rec else 0.0
+    return {"accuracy": 100 * sum(p == g for p, g in zip(preds, golds)) / n, "precision": 100 * prec,
+            "recall": 100 * rec, "f1": 100 * f1, "yes_ratio": 100 * sum(preds) / n}
+
+
 if __name__ == "__main__":
     # Self-check against hand-computed values.
     assert vqa_accuracy("Two", ["2"] * 4 + ["x"] * 6) == 1.0  # every leave-one-out subset keeps >= 3 matches
@@ -97,4 +116,7 @@ if __name__ == "__main__":
     assert anls("hello", ["Hello"]) == 1.0
     assert anls("helo", ["hello"]) == 0.8
     assert anls("abc", ["xyz"]) == 0.0
+    assert pope_yes("Yes, there is.") and not pope_yes("no") and not pope_yes("")
+    m = pope_metrics([True, True, False, False], [True, False, True, False])
+    assert m["accuracy"] == 50 and m["precision"] == 50 and m["recall"] == 50 and m["yes_ratio"] == 50
     print("metrics ok")

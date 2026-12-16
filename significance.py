@@ -5,7 +5,8 @@
 
 For each pair "x:y" and task: diff = score(y) - score(x) on the shared samples, a 95% bootstrap CI
 (resampling the same samples for both models) and a two-sided p-value. TextVQA uses per-question VQA
-accuracy, DocVQA per-question ANLS, COCO per-image CIDEr (its mean is the corpus CIDEr).
+accuracy, DocVQA per-question ANLS, COCO per-image CIDEr (its mean is the corpus CIDEr), POPE per-question
+accuracy.
 """
 import argparse
 import json
@@ -13,7 +14,7 @@ import os
 
 import numpy as np
 
-from mobilevlm.metrics import anls, cider, vqa_accuracy
+from mobilevlm.metrics import anls, cider, pope_yes, vqa_accuracy
 
 DEFAULT_PAIRS = [
     "a_224:c_ldpv2",                    # LDP-v2 vs low resolution, same 256 tokens
@@ -26,6 +27,7 @@ DEFAULT_PAIRS = [
     "c_ldpv2:f_ldpv2_unshuffle",        # pixel unshuffle vs avgpool
     "c_ldpv2:c_ldpv2_576",              # 256 -> 576 tokens
     "c_ldpv2:e2_c_then_ce",             # one more epoch of training
+    "b_448:b_448_selfkd",               # KD without compression (self-distillation)
 ]
 
 
@@ -38,6 +40,8 @@ def per_sample(root, name, task):
         return {p["uid"]: vqa_accuracy(p["pred"], p["refs"]) * 100 for p in preds}
     if task == "docvqa":
         return {p["uid"]: anls(p["pred"], p["refs"]) * 100 for p in preds}
+    if task == "pope":  # per-question accuracy (F1 is not a per-sample quantity)
+        return {p["uid"]: 100.0 * (pope_yes(p["pred"]) == (p["refs"][0] == "yes")) for p in preds}
     return cider({p["uid"]: p["pred"] for p in preds}, {p["uid"]: p["refs"] for p in preds}, per_image=True)
 
 
