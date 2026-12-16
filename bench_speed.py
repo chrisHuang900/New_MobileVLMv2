@@ -50,12 +50,14 @@ def bench(cfg, dtype, warmup, runs, decode_tokens, batch_size=1, model=None, pro
     inputs = processor(text=["<image>answer en what is written on the sign?"] * batch_size,
                        images=[image] * batch_size, return_tensors="pt").to("cuda", dtype)
     inputs["input_ids"] = inputs["input_ids"].long()
+    inputs.pop("labels", None)  # inference only: no loss
     seq_len = inputs["input_ids"].shape[1]
     row = {"config": cfg["output_dir"], "batch_size": batch_size, "visual_tokens": processor.image_seq_length,
            "prefill_len": seq_len}
     try:
         torch.cuda.empty_cache()
-        ttft, out = timed(lambda: model(**inputs, use_cache=True), warmup, runs)
+        # logits_to_keep=1 like generate(): full-sequence logits ([B, T, 257k]) would dominate memory and OOM.
+        ttft, out = timed(lambda: model(**inputs, use_cache=True, logits_to_keep=1), warmup, runs)
         kv = cache_bytes(out.cache)
         del out
         gen = lambda: model.generate(**inputs, max_new_tokens=decode_tokens, min_new_tokens=decode_tokens,
