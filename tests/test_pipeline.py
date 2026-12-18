@@ -96,6 +96,20 @@ b = load_file(os.path.join(work, "stage2", "final", "adapter_model.safetensors")
 assert a.keys() == b.keys() and all(torch.equal(a[k], b[k]) for k in a), "init_from did not load the checkpoint"
 print("init_from OK:", len(a), "tensors")
 
+# Projector-only stage 1: LoRA must stay at its init (lora_B == 0), the projector must move.
+align = dict(copy.deepcopy(student_cfg), kd={}, output_dir=os.path.join(work, "align"))
+align["train"].update(max_steps=8, projector_only=True)  # a few steps: GradScaler skips the first ones
+train.main(align, items)
+w = load_file(os.path.join(work, "align", "final", "adapter_model.safetensors"))
+assert all(not v.any() for k, v in w.items() if "lora_B" in k), "projector_only updated LoRA"
+from mobilevlm.model import build_model  # noqa: E402
+
+init = build_model(align)[0].model.multi_modal_projector.state_dict()
+moved = [k for k, v in w.items() if "multi_modal_projector" in k
+         and not torch.equal(v, init[k.split("multi_modal_projector.")[1].replace("modules_to_save.", "")].float())]
+assert moved, "projector_only did not train the projector"
+print("projector_only OK")
+
 eval_items = {task: [dict(it, answer=None) for it in items if it["task"] == task] for task in ("textvqa", "docvqa", "coco")}
 eval_items["pope"] = [dict(it, uid=f"pope:{i}", task="pope", prompt="answer en is there a dog in the image?",
                            answer=None, refs=["yes" if i % 2 else "no", ["random", "popular"][i % 2]])

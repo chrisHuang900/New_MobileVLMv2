@@ -1,0 +1,4 @@
+# A + LoRA on SigLIP: the 224 baseline with the same extra capacity as C-vis.
+base: a_224.yaml
+output_dir: outputs/a_224_vislora
+lora: {vision: true}

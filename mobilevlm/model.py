@@ -18,6 +18,8 @@ from .projector import LDPv2Projector
 
 # Gemma2 linear layers only; SigLIP has q/k/v_proj too, so anchor on language_model.
 LORA_TARGETS = r".*language_model.*\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)"
+# Optional (lora.vision: true): also adapt SigLIP, so it can learn features that survive the projector's pooling.
+VISION_LORA_TARGETS = r".*vision_tower.*\.(q_proj|k_proj|v_proj|out_proj|fc1|fc2)"
 
 DTYPES = {"float32": torch.float32, "float16": torch.float16, "bfloat16": torch.bfloat16}
 
@@ -64,7 +66,8 @@ def add_lora(model, cfg):
     lora = cfg.get("lora", {})
     peft_cfg = LoraConfig(
         r=lora.get("r", 16), lora_alpha=lora.get("alpha", 32), lora_dropout=lora.get("dropout", 0.05),
-        target_modules=LORA_TARGETS, modules_to_save=["multi_modal_projector"],
+        target_modules=f"(?:{LORA_TARGETS})|(?:{VISION_LORA_TARGETS})" if lora.get("vision") else LORA_TARGETS,
+        modules_to_save=["multi_modal_projector"],
     )
     # Trainable weights must be fp32 for GradScaler; the projector copy made by peft inherits this.
     model.model.multi_modal_projector.float()

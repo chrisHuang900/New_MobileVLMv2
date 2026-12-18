@@ -1,0 +1,4 @@
+# I stage 2: same training as C, starting from the I1-aligned projector. Compare with C.
+base: c_ldpv2.yaml
+init_from: outputs/i1_warm_align/final
+output_dir: outputs/i2_warm_twostage

@@ -1,0 +1,6 @@
+# H stage 2: from the aligned projector, the same LoRA + projector training as C. Compare with C-rand (one stage).
+base: c_ldpv2_randinit.yaml
+init_from: outputs/h1_randinit_align/final
+output_dir: outputs/h2_randinit_twostage
+train:
+  projector_lr: 1.0e-4       # projector is already aligned; same LR as C

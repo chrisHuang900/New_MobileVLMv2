@@ -173,7 +173,7 @@ if __name__ == "__main__":
     ap.add_argument("names", nargs="*", help="experiment names under --root")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--root", default="outputs")
-    ap.add_argument("--ann_dir", help="COCO annotations/ folder (default: <coco_root>/annotations or ../annotations)")
+    ap.add_argument("--ann_dir", help="COCO annotations folder (default: <coco_root>/annotations, ../annotations or ../coco_annotations)")
     ap.add_argument("--out", default="outputs/chair.json")
     args = ap.parse_args()
     names = args.names or []
@@ -184,8 +184,9 @@ if __name__ == "__main__":
     ann_dir = args.ann_dir
     if ann_dir is None:
         root = load_config("configs/common.yaml")["data"]["coco_root"]
-        ann_dir = next((d for d in (os.path.join(root, "annotations"), os.path.join(root, "..", "annotations"))
-                        if os.path.isdir(d)), os.path.join(root, "annotations"))
+        cands = [os.path.join(root, "annotations"), os.path.join(root, "..", "annotations"),
+                 os.path.join(root, "..", "coco_annotations")]
+        ann_dir = next((d for d in cands if os.path.isdir(d)), cands[0])
     ids = {int(p["uid"].split(":")[1]) for preds in runs.values() for p in preds}
     instances = load_instances(ann_dir, ids)
     rows = {}

@@ -28,6 +28,13 @@ DEFAULT_PAIRS = [
     "c_ldpv2:c_ldpv2_576",              # 256 -> 576 tokens
     "c_ldpv2:e2_c_then_ce",             # one more epoch of training
     "b_448:b_448_selfkd",               # KD without compression (self-distillation)
+    "c_ldpv2:c_ldpv2_vislora",          # SigLIP LoRA, LDP-v2
+    "a_224:a_224_vislora",              # SigLIP LoRA, 224
+    "a_224_vislora:c_ldpv2_vislora",    # LDP-v2 vs 224, both with SigLIP LoRA
+    "c_ldpv2_vislora:d2_vislora_fullkd",  # KD with SigLIP LoRA
+    "c_ldpv2_randinit:h2_randinit_twostage",  # two-stage vs one-stage, random init (paper setting)
+    "c_ldpv2:i2_warm_twostage",  # two-stage vs one-stage, warm start
+    "a_224:h2_randinit_twostage",
 ]
 
 

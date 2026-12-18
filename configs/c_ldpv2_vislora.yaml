@@ -1,0 +1,5 @@
+# C + LoRA on SigLIP as well: the vision encoder can adapt so fine detail survives the 2x2 pooling.
+# Compare with C (frozen SigLIP) and with A-vis (224 with the same SigLIP LoRA, for a fair 224 baseline).
+base: c_ldpv2.yaml
+output_dir: outputs/c_ldpv2_vislora
+lora: {vision: true}

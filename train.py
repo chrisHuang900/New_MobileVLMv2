@@ -62,10 +62,13 @@ def main(cfg, items=None):
 
     proj = [p for n, p in wrapper.named_parameters() if p.requires_grad and "multi_modal_projector" in n]
     lora = [p for n, p in wrapper.named_parameters() if p.requires_grad and "multi_modal_projector" not in n]
-    opt = torch.optim.AdamW(
-        [{"params": lora, "lr": tr["lr"]}, {"params": proj, "lr": tr.get("projector_lr", tr["lr"])}],
-        weight_decay=tr.get("weight_decay", 0.0),
-    )
+    if tr.get("projector_only"):
+        # Stage-1 alignment (MobileVLM / LLaVA): LLM untouched, only the projector learns; LoRA stays at its no-op init.
+        for p in lora:
+            p.requires_grad_(False)
+        lora = []
+    groups = [{"params": lora, "lr": tr["lr"]}, {"params": proj, "lr": tr.get("projector_lr", tr["lr"])}]
+    opt = torch.optim.AdamW([g for g in groups if g["params"]], weight_decay=tr.get("weight_decay", 0.0))
     wrapper, opt, dl = acc.prepare(wrapper, opt, dl)
     # Scheduler is stepped manually once per optimizer step (not prepared, so no per-process scaling).
     steps_per_epoch = len(dl) // tr["grad_accum"]

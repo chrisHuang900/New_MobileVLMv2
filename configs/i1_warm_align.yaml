@@ -1,0 +1,7 @@
+# I stage 1: as H1 but from the warm-started LDP-v2. Tests whether alignment helps even with a good init.
+base: c_ldpv2.yaml
+output_dir: outputs/i1_warm_align
+data: {textvqa: 0, docvqa: 0}
+train:
+  projector_only: true
+  projector_lr: 1.0e-3
