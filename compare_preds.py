@@ -8,7 +8,15 @@ import json
 import os
 import random
 
+from mobilevlm.data import build_eval_items
 from significance import per_sample
+
+# TextVQA/DocVQA annotators' "can't answer" labels; a model trained on them may answer other tasks with them.
+REFUSALS = ("answering does not require", "unanswerable")
+
+
+def is_refusal(answer):
+    return any(r in answer.lower() for r in REFUSALS)
 
 
 def main(task, names, root, n_show):
@@ -21,8 +29,13 @@ def main(task, names, root, n_show):
         words = [len(a.split()) for a in ans]
         print(f"== {n}: score {sum(scores[n][u] for u in uids) / len(uids):.2f}  "
               f"mean words {sum(words) / len(words):.2f}  >2 words {100 * sum(w > 2 for w in words) / len(words):.1f}%  "
-              f"empty {100 * sum(not a for a in ans) / len(ans):.1f}%")
+              f"empty {100 * sum(not a for a in ans) / len(ans):.1f}%  refusals {100 * sum(map(is_refusal, ans)) / len(ans):.1f}%")
         print("   top answers:", collections.Counter(a.lower() for a in ans).most_common(12))
+    # Score where no model refused: separates "forgot the answer format" from "cannot answer".
+    clean = [u for u in uids if not any(is_refusal(preds[n][u]["pred"]) for n in names)]
+    print(f"\nno model refused on {len(clean)} of {len(uids)}; scores there:",
+          {n: round(sum(scores[n][u] for u in clean) / max(len(clean), 1), 2) for n in names})
+    questions = {it["uid"]: it["prompt"] for it in build_eval_items(task)}
     a, b = names[0], names[-1]
     gold = collections.Counter(preds[a][u]["refs"][0].lower() for u in uids) if task in ("gqa", "chartqa") else None
     if gold:
@@ -35,7 +48,7 @@ def main(task, names, root, n_show):
         print(f"\n-- {b} {label} (random {n_show}):")
         for u in rng.sample(group, min(n_show, len(group))):
             p = preds[a][u]
-            print(f"  Q: {p['prompt'][10:]!r}  gold={p['refs'][:3]}  {a}={p['pred']!r}  {b}={preds[b][u]['pred']!r}")
+            print(f"  Q: {questions.get(u, u)[10:]!r}  gold={p['refs'][:3]}  {a}={p['pred']!r}  {b}={preds[b][u]['pred']!r}")
 
 
 if __name__ == "__main__":
