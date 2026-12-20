@@ -21,6 +21,7 @@ POPE = "lmms-lab-encoder/POPE"  # 9,000 yes/no object-existence questions on COC
 CHARTQA = "lmms-lab-encoder/ChartQA"  # test: 2,500 (human + augmented)
 GQA = "lmms-lab-encoder/GQA"          # testdev balanced: 12,578 questions on 398 images
 GQA_QUESTIONS = 2500
+OKVQA = "lmms-lab-encoder/OK-VQA"     # val2014: 5,046 questions needing outside knowledge, 10 answers each
 
 # PaliGemma pt checkpoints were pretrained with these task prefixes.
 VQA_PROMPT = "answer en {question}"
@@ -117,6 +118,14 @@ def _chartqa():
             for i, row in enumerate(ds)]
 
 
+def _okvqa():
+    ds = load_dataset(OKVQA, split="val2014").remove_columns("image")
+    images = _HFImages(OKVQA, "val2014")
+    return [dict(uid=f"okvqa:{row['question_id']}", task="okvqa", image_ref=(images, i),
+                 prompt=VQA_PROMPT.format(question=row["question"].strip()), answer=None, refs=row["answers"])
+            for i, row in enumerate(ds)]
+
+
 def _gqa():
     image_ids = load_dataset(GQA, "testdev_balanced_images", split="testdev").remove_columns("image")["id"]
     index = {img: i for i, img in enumerate(image_ids)}
@@ -162,6 +171,8 @@ def build_eval_items(task, coco_root=None, limit=None):
         items = _chartqa()
     elif task == "gqa":
         items = _gqa()
+    elif task == "okvqa":
+        items = _okvqa()
     else:
         raise ValueError(f"unknown task {task}")
     return items[:limit] if limit else items

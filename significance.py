@@ -42,6 +42,10 @@ DEFAULT_PAIRS = [
     "c10_ldpv2:d2_10_fullkd",           # 10% data: B-teacher KD
     "c10_ldpv2:d3_10_mixkd",            # 10% data: mix-teacher KD
     "c10_ldpv2:c_ldpv2",                # 10% -> 100% data, no KD
+    "pt448_zeroshot:c_ldpv2",           # held-out: what fine-tuning without KD costs (forgetting)
+    "pt448_zeroshot:d3_ldpv2_mixkd",
+    "pt224_zeroshot:a_224",
+    "pt224_zeroshot:a_224_mixkd",
 ]
 
 
@@ -50,7 +54,7 @@ def per_sample(root, name, task):
     if not os.path.exists(path):
         return None
     preds = json.load(open(path))["predictions"]
-    if task == "textvqa":
+    if task in ("textvqa", "okvqa"):
         return {p["uid"]: vqa_accuracy(p["pred"], p["refs"]) * 100 for p in preds}
     if task == "docvqa":
         return {p["uid"]: anls(p["pred"], p["refs"]) * 100 for p in preds}

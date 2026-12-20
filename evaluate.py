@@ -21,7 +21,7 @@ from mobilevlm.data import VLDataset, build_eval_items, make_eval_collate
 from mobilevlm.metrics import anls, chartqa_relaxed, cider, gqa_match, pope_metrics, pope_yes, vqa_accuracy
 from mobilevlm.model import build_model, load_trained
 
-MAX_NEW_TOKENS = {"textvqa": 16, "docvqa": 32, "coco": 48, "pope": 4, "chartqa": 16, "gqa": 8}
+MAX_NEW_TOKENS = {"textvqa": 16, "docvqa": 32, "coco": 48, "pope": 4, "chartqa": 16, "gqa": 8, "okvqa": 10}
 
 
 def pope_details(preds):
@@ -37,7 +37,7 @@ def pope_details(preds):
 def score(task, preds):
     if task == "pope":
         return pope_details(preds)["average"]["f1"]
-    if task == "textvqa":
+    if task in ("textvqa", "okvqa"):
         return 100 * sum(vqa_accuracy(p["pred"], p["refs"]) for p in preds) / len(preds)
     if task == "docvqa":
         return 100 * sum(anls(p["pred"], p["refs"]) for p in preds) / len(preds)
@@ -96,7 +96,7 @@ if __name__ == "__main__":
     ap.add_argument("config")
     ap.add_argument("--ckpt", help="trained adapter dir, e.g. outputs/b_448/final")
     ap.add_argument("--zero_shot", action="store_true", help="evaluate the base checkpoint without an adapter")
-    ap.add_argument("--tasks", nargs="+", default=["textvqa", "docvqa", "coco"], help="also: pope chartqa gqa")
+    ap.add_argument("--tasks", nargs="+", default=["textvqa", "docvqa", "coco"], help="also: pope chartqa gqa okvqa")
     ap.add_argument("--limit", type=int, help="first N samples per task (quick checks)")
     ap.add_argument("--batch_size", type=int, default=4)  # 16 OOMs at 448 on 24GB
     ap.add_argument("--out", help="default: the config's output_dir (or <output_dir>_zeroshot)")
