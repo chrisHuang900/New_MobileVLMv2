@@ -46,6 +46,9 @@ def main(cfg, items=None):
 
     uses_teacher = kd.get("logit_weight", 0) > 0 or kd.get("hidden_weight", 0) > 0
     items = items if items is not None else build_train_items(cfg["data"])
+    if tr.get("data_fraction"):
+        # Low-data runs: a prefix of the (already shuffled) items, so cfg["data"] and the teacher targets still match.
+        items = items[:int(len(items) * tr["data_fraction"])]
     hidden_rows = None
     if uses_teacher:
         with open(os.path.join(kd["teacher_dir"], "meta.json")) as f:

@@ -17,6 +17,10 @@ TEXTVQA = "lmms-lab-encoder/textvqa"
 DOCVQA = "pixparse/docvqa-single-page-questions"
 COCO_KARPATHY = "yerevann/coco-karpathy"
 POPE = "lmms-lab-encoder/POPE"  # 9,000 yes/no object-existence questions on COCO val2014 (adversarial/popular/random)
+# Held-out benchmarks (no training data from them): charts need fine detail, GQA scene reasoning mostly does not.
+CHARTQA = "lmms-lab-encoder/ChartQA"  # test: 2,500 (human + augmented)
+GQA = "lmms-lab-encoder/GQA"          # testdev balanced: 12,578 questions on 398 images
+GQA_QUESTIONS = 2500
 
 # PaliGemma pt checkpoints were pretrained with these task prefixes.
 VQA_PROMPT = "answer en {question}"
@@ -30,12 +34,12 @@ def _mode(answers):
 class _HFImages:
     """Lazily opened HF split; images are decoded only when indexed."""
 
-    def __init__(self, name, split):
-        self.name, self.split, self._ds = name, split, None
+    def __init__(self, name, split, config=None):
+        self.name, self.split, self.config, self._ds = name, split, config, None
 
     def __getitem__(self, i):
         if self._ds is None:
-            self._ds = load_dataset(self.name, split=self.split)
+            self._ds = load_dataset(self.name, self.config, split=self.split)
         return self._ds[i]["image"]
 
 
@@ -105,6 +109,26 @@ def _pope():
             for i, row in enumerate(ds)]
 
 
+def _chartqa():
+    ds = load_dataset(CHARTQA, split="test").remove_columns("image")
+    images = _HFImages(CHARTQA, "test")
+    return [dict(uid=f"chartqa:{i}", task="chartqa", image_ref=(images, i),
+                 prompt=VQA_PROMPT.format(question=row["question"].strip()), answer=None, refs=[row["answer"]])
+            for i, row in enumerate(ds)]
+
+
+def _gqa():
+    image_ids = load_dataset(GQA, "testdev_balanced_images", split="testdev").remove_columns("image")["id"]
+    index = {img: i for i, img in enumerate(image_ids)}
+    images = _HFImages(GQA, "testdev", "testdev_balanced_images")
+    qs = load_dataset(GQA, "testdev_balanced_instructions", split="testdev").select_columns(
+        ["id", "imageId", "question", "answer"])
+    items = [dict(uid=f"gqa:{row['id']}", task="gqa", image_ref=(images, index[row["imageId"]]),
+                  prompt=VQA_PROMPT.format(question=row["question"].strip()), answer=None, refs=[row["answer"]])
+             for row in qs]
+    return random.Random(0).sample(items, GQA_QUESTIONS)  # fixed subset, same for every model
+
+
 def _subsample(items, n, seed):
     if n is None or n >= len(items):
         return items
@@ -134,6 +158,10 @@ def build_eval_items(task, coco_root=None, limit=None):
         items = _coco(["test"], "eval", coco_root, seed=0)
     elif task == "pope":
         items = _pope()
+    elif task == "chartqa":
+        items = _chartqa()
+    elif task == "gqa":
+        items = _gqa()
     else:
         raise ValueError(f"unknown task {task}")
     return items[:limit] if limit else items

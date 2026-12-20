@@ -52,6 +52,12 @@ t = torch.load(os.path.join(tdir, "textvqa", "0.pt"))
 print({k: (tuple(v.shape), v.dtype) for k, v in t.items()})
 assert t["topk_val"].shape[1] == 8 and t["hidden"].shape[0] == 3 and t["hidden"].dtype == torch.bfloat16
 
+# Off-the-shelf teacher (no adapter, like mix-448): must give targets of the same shape as a trained one.
+tdir_base = os.path.join(work, "teacher_targets_base")
+extract_teacher.main(teacher_cfg, None, tdir_base, layers=[1, 2, 4], topk=8, batch_size=3, num_workers=0, items=items)
+tb = torch.load(os.path.join(tdir_base, "textvqa", "0.pt"))
+assert all(tb[k].shape == t[k].shape for k in t), "base-model teacher targets misaligned"
+
 student_cfg = dict(copy.deepcopy(common), base_model=base_112, projector="ldpv2", visual_tokens=16, warm_start=True,
                    output_dir=os.path.join(work, "student"),
                    kd=dict(teacher_dir=tdir, ce_weight=0.5, logit_weight=0.5, temperature=2.0,
@@ -110,15 +116,28 @@ moved = [k for k, v in w.items() if "multi_modal_projector" in k
 assert moved, "projector_only did not train the projector"
 print("projector_only OK")
 
+# Low data: half the items, KD from the off-the-shelf teacher.
+low = dict(copy.deepcopy(student_cfg), output_dir=os.path.join(work, "low"))
+low["kd"]["teacher_dir"] = tdir_base
+low["train"].update(max_steps=None, data_fraction=0.5)
+train.main(low, items)
+assert json.load(open(os.path.join(work, "low", "final", "train_done.json")))
+
 eval_items = {task: [dict(it, answer=None) for it in items if it["task"] == task] for task in ("textvqa", "docvqa", "coco")}
 eval_items["pope"] = [dict(it, uid=f"pope:{i}", task="pope", prompt="answer en is there a dog in the image?",
                            answer=None, refs=["yes" if i % 2 else "no", ["random", "popular"][i % 2]])
                       for i, it in enumerate(items)]
-evaluate.main(student_cfg, os.path.join(work, "student", "final"), ["textvqa", "docvqa", "coco", "pope"], None, 4,
+eval_items["chartqa"] = [dict(it, uid=f"chartqa:{i}", task="chartqa", refs=[str(i)]) for i, it in enumerate(eval_items["textvqa"])]
+eval_items["gqa"] = [dict(it, uid=f"gqa:{i}", task="gqa", refs=["blue"]) for i, it in enumerate(eval_items["textvqa"])]
+all_tasks = ["textvqa", "docvqa", "coco", "pope", "chartqa", "gqa"]
+evaluate.main(student_cfg, os.path.join(work, "student", "final"), all_tasks, None, 4,
               os.path.join(work, "student"), items_by_task=eval_items)
 summary = json.load(open(os.path.join(work, "student", "eval", "summary.json")))
 print("eval summary:", summary)
-assert set(summary) == {"textvqa", "docvqa", "coco", "pope"}
+assert set(summary) == set(all_tasks)
+import significance  # noqa: E402
+
+assert len(significance.per_sample(work, "student", "chartqa")) == len(eval_items["chartqa"])
 pope = json.load(open(os.path.join(work, "student", "eval", "pope.json")))["details"]
 assert set(pope) == {"random", "popular", "average"}, pope
 

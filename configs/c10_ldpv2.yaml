@@ -1,0 +1,4 @@
+# Low-data: C trained on 10% of the samples (same items for every 10% run). KD matters most when labels are scarce.
+base: c_ldpv2.yaml
+output_dir: outputs/c10_ldpv2
+train: {data_fraction: 0.1}

@@ -1,0 +1,6 @@
+# Strong teacher: Google's PaliGemma2-3B mix-448, used as is (no training). It was fine-tuned on far more
+# (and more varied) data than ours, so its soft targets carry knowledge our labels do not; B only knows our data.
+# Same data section as every student, so its extracted targets line up with them.
+base: b_448.yaml
+base_model: google/paligemma2-3b-mix-448
+output_dir: outputs/mix448

@@ -18,10 +18,10 @@ from torch.utils.data import DataLoader
 
 from mobilevlm.config import load_config
 from mobilevlm.data import VLDataset, build_eval_items, make_eval_collate
-from mobilevlm.metrics import anls, cider, pope_metrics, pope_yes, vqa_accuracy
+from mobilevlm.metrics import anls, chartqa_relaxed, cider, gqa_match, pope_metrics, pope_yes, vqa_accuracy
 from mobilevlm.model import build_model, load_trained
 
-MAX_NEW_TOKENS = {"textvqa": 16, "docvqa": 32, "coco": 48, "pope": 4}
+MAX_NEW_TOKENS = {"textvqa": 16, "docvqa": 32, "coco": 48, "pope": 4, "chartqa": 16, "gqa": 8}
 
 
 def pope_details(preds):
@@ -41,6 +41,10 @@ def score(task, preds):
         return 100 * sum(vqa_accuracy(p["pred"], p["refs"]) for p in preds) / len(preds)
     if task == "docvqa":
         return 100 * sum(anls(p["pred"], p["refs"]) for p in preds) / len(preds)
+    if task == "chartqa":
+        return 100 * sum(chartqa_relaxed(p["pred"], p["refs"][0]) for p in preds) / len(preds)
+    if task == "gqa":
+        return 100 * sum(gqa_match(p["pred"], p["refs"][0]) for p in preds) / len(preds)
     return cider({p["uid"]: p["pred"] for p in preds}, {p["uid"]: p["refs"] for p in preds})
 
 
@@ -92,7 +96,7 @@ if __name__ == "__main__":
     ap.add_argument("config")
     ap.add_argument("--ckpt", help="trained adapter dir, e.g. outputs/b_448/final")
     ap.add_argument("--zero_shot", action="store_true", help="evaluate the base checkpoint without an adapter")
-    ap.add_argument("--tasks", nargs="+", default=["textvqa", "docvqa", "coco"], help="also: pope")
+    ap.add_argument("--tasks", nargs="+", default=["textvqa", "docvqa", "coco"], help="also: pope chartqa gqa")
     ap.add_argument("--limit", type=int, help="first N samples per task (quick checks)")
     ap.add_argument("--batch_size", type=int, default=4)  # 16 OOMs at 448 on 24GB
     ap.add_argument("--out", help="default: the config's output_dir (or <output_dir>_zeroshot)")

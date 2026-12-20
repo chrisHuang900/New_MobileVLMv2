@@ -1,4 +1,4 @@
-"""TextVQA accuracy (EvalAI normalisation), DocVQA ANLS, COCO CIDEr-D."""
+"""TextVQA accuracy (EvalAI normalisation), DocVQA ANLS, COCO CIDEr-D, ChartQA relaxed accuracy, GQA exact match."""
 import re
 import shutil
 import statistics
@@ -120,3 +120,22 @@ if __name__ == "__main__":
     m = pope_metrics([True, True, False, False], [True, False, True, False])
     assert m["accuracy"] == 50 and m["precision"] == 50 and m["recall"] == 50 and m["yes_ratio"] == 50
     print("metrics ok")
+
+
+def _to_float(text):
+    try:
+        return float(text.replace(",", "").replace("%", "").replace("$", "").strip().rstrip("."))
+    except ValueError:
+        return None
+
+
+def chartqa_relaxed(pred, gold):
+    """ChartQA relaxed accuracy: numbers within 5% of the gold value count, other answers need an exact match."""
+    p, g = _to_float(pred), _to_float(gold)
+    if p is not None and g is not None:
+        return float(p == g if g == 0 else abs(p - g) / abs(g) <= 0.05)
+    return float(pred.strip().lower().rstrip(".") == gold.strip().lower().rstrip("."))
+
+
+def gqa_match(pred, gold):
+    return float(vqa_normalize(pred) == vqa_normalize(gold))

@@ -14,7 +14,7 @@ import os
 
 import numpy as np
 
-from mobilevlm.metrics import anls, cider, pope_yes, vqa_accuracy
+from mobilevlm.metrics import anls, chartqa_relaxed, cider, gqa_match, pope_yes, vqa_accuracy
 
 DEFAULT_PAIRS = [
     "a_224:c_ldpv2",                    # LDP-v2 vs low resolution, same 256 tokens
@@ -35,6 +35,13 @@ DEFAULT_PAIRS = [
     "c_ldpv2_randinit:h2_randinit_twostage",  # two-stage vs one-stage, random init (paper setting)
     "c_ldpv2:i2_warm_twostage",  # two-stage vs one-stage, warm start
     "a_224:h2_randinit_twostage",
+    "c_ldpv2:d3_ldpv2_mixkd",           # strong (mix) teacher KD, LDP-v2
+    "d2_ldpv2_fullkd:d3_ldpv2_mixkd",   # mix teacher vs B teacher
+    "a_224:a_224_mixkd",                # strong teacher KD, 224
+    "a_224_mixkd:d3_ldpv2_mixkd",       # LDP-v2 vs 224, both with the mix teacher
+    "c10_ldpv2:d2_10_fullkd",           # 10% data: B-teacher KD
+    "c10_ldpv2:d3_10_mixkd",            # 10% data: mix-teacher KD
+    "c10_ldpv2:c_ldpv2",                # 10% -> 100% data, no KD
 ]
 
 
@@ -47,6 +54,10 @@ def per_sample(root, name, task):
         return {p["uid"]: vqa_accuracy(p["pred"], p["refs"]) * 100 for p in preds}
     if task == "docvqa":
         return {p["uid"]: anls(p["pred"], p["refs"]) * 100 for p in preds}
+    if task == "chartqa":
+        return {p["uid"]: chartqa_relaxed(p["pred"], p["refs"][0]) * 100 for p in preds}
+    if task == "gqa":
+        return {p["uid"]: gqa_match(p["pred"], p["refs"][0]) * 100 for p in preds}
     if task == "pope":  # per-question accuracy (F1 is not a per-sample quantity)
         return {p["uid"]: 100.0 * (pope_yes(p["pred"]) == (p["refs"][0] == "yes")) for p in preds}
     return cider({p["uid"]: p["pred"] for p in preds}, {p["uid"]: p["refs"] for p in preds}, per_image=True)

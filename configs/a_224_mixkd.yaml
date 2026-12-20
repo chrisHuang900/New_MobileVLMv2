@@ -1,0 +1,4 @@
+# A-mixKD: the 224 student with the mix-448 teacher (same KD weights). With D3: does LDP-v2 gain more from KD?
+base: a_224_fullkd.yaml
+output_dir: outputs/a_224_mixkd
+kd: {teacher_dir: outputs/teacher_mix448}

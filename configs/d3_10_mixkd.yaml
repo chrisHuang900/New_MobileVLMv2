@@ -1,0 +1,4 @@
+# Low-data: D3 trained on 10% of the samples (same items for every 10% run). KD matters most when labels are scarce.
+base: d3_ldpv2_mixkd.yaml
+output_dir: outputs/d3_10_mixkd
+train: {data_fraction: 0.1}

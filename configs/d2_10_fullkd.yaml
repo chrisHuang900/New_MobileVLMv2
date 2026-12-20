@@ -1,0 +1,4 @@
+# Low-data: D2 trained on 10% of the samples (same items for every 10% run). KD matters most when labels are scarce.
+base: d2_ldpv2_fullkd.yaml
+output_dir: outputs/d2_10_fullkd
+train: {data_fraction: 0.1}

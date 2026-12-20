@@ -18,7 +18,7 @@ from torch.utils.data import DataLoader
 
 from mobilevlm.config import load_config
 from mobilevlm.data import VLDataset, answer_positions, build_train_items, make_train_collate, text_positions
-from mobilevlm.model import VLMWithLoss, load_trained
+from mobilevlm.model import VLMWithLoss, build_model, load_trained
 
 
 def target_path(out_dir, uid):
@@ -29,7 +29,8 @@ def target_path(out_dir, uid):
 @torch.no_grad()
 def main(cfg, ckpt, out_dir, layers, topk, batch_size, num_workers=8, items=None):
     state = PartialState()
-    model, processor = load_trained(cfg, ckpt, merge=True)
+    # No ckpt: an off-the-shelf checkpoint (e.g. Google's mix-448) is the teacher as is.
+    model, processor = build_model(cfg) if ckpt is None else load_trained(cfg, ckpt, merge=True)
     model.to(state.device).eval()
     runner = VLMWithLoss(model, model.config.image_token_id)
 
@@ -71,7 +72,7 @@ def main(cfg, ckpt, out_dir, layers, topk, batch_size, num_workers=8, items=None
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("config", help="the teacher's training config (its data section defines the samples)")
-    ap.add_argument("--ckpt", required=True)
+    ap.add_argument("--ckpt", help="trained adapter; omit to use the config's base_model as is")
     ap.add_argument("--out", required=True)
     ap.add_argument("--layers", type=int, nargs="+", default=[6, 13, 19, 25])
     ap.add_argument("--topk", type=int, default=64)
