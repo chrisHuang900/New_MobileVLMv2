@@ -1,0 +1,5 @@
+# J: C + a full-page OCR task on DocVQA train pages (the dataset's own OCR, ~60 target tokens per page).
+# Dense reading supervision aimed at what pooling loses; compare with C.
+base: c_ldpv2.yaml
+output_dir: outputs/j_ldpv2_ocr
+data: {docvqa_ocr: null}

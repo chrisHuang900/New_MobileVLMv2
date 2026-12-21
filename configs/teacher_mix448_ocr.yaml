@@ -1,0 +1,4 @@
+# Extends the mix-448 targets with the OCR samples. Extract into outputs/teacher_mix448: the 114k existing
+# targets are skipped (same uids and text), only the ~10k OCR pages are new.
+base: teacher_mix448.yaml
+data: {docvqa_ocr: null}

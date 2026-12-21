@@ -189,3 +189,44 @@ ax.set_xlim(150, 1250)
 ax.set_title("DocVQA 的落差不是 token 數，而是「有沒有池化」")
 fig.tight_layout()
 save(fig, "fig5_token_cliff.png")
+
+# 6. Held-out tasks: fine-tuning makes the model refuse with TextVQA's label; KD keeps it answering.
+#    One hue (blue) light -> dark = no KD -> stronger teacher; gray = untouched pt-448.
+GRAY, B1, B2, B3 = "#a3a19b", "#9cc3ef", "#5b9be3", "#1c5aa6"
+fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.4))
+names = ["pt-448 原廠", "C（無 KD）", "D2（B 教師）", "D3（mix 教師）"]
+cols = [GRAY, B1, B2, B3]
+panels = (("GQA 全部題目", [38.28, 34.84, 39.84, 43.80]), ("GQA 無拒答題目（1664 題）", [47.36, 51.56, 52.40, 53.25]))
+for ax, (title, vals) in zip(axes, panels):
+    bars = ax.bar(range(4), vals, color=cols, width=0.62, edgecolor=SURFACE, linewidth=2)
+    for b, v in zip(bars, vals):
+        ax.text(b.get_x() + b.get_width() / 2, v + 0.6, f"{v:.1f}", ha="center", fontsize=10.5, color=INK)
+    ax.set_xticks(range(4), names, fontsize=10)
+    ax.set_ylim(0, 60)
+    ax.set_title(title)
+refusal = [0.0, 31.5, 19.4, 8.6]
+for i, r in enumerate(refusal):
+    axes[0].text(i, 3, f"拒答 {r:.0f}%", ha="center", fontsize=9.5, color=SURFACE if i == 3 else INK)
+fig.suptitle("沒訓練過的 GQA：KD 的進步主要來自「不再拒答」，真正答題能力只多約 1.7 分", x=0.01, ha="left",
+             fontsize=15, fontweight="bold", color=INK)
+fig.tight_layout()
+save(fig, "fig6_heldout_refusal.png")
+
+# 7. Fine-tuning amount vs held-out ability: in-domain TextVQA vs held-out OK-VQA.
+fig, ax = plt.subplots(figsize=(7.5, 4.6))
+pts = [("C10（10% 資料）", B1, 63.01, 42.54), ("C（100%，無 KD）", B1, 68.65, 32.29),
+       ("D2（100%，B 教師）", B2, 68.34, 37.71), ("D3（100%，mix 教師）", B3, 67.73, 41.71)]
+for name, c, x, y in pts:
+    ax.scatter(x, y, s=110, color=c, edgecolor=INK2 if c == B1 else SURFACE, linewidth=1.2, zorder=3)
+    left = x < 65  # C10 sits near the y axis: label to its right
+    ax.annotate(name, (x, y), xytext=(10 if left else -10, 9), textcoords="offset points", fontsize=10.5, color=INK,
+                ha="left" if left else "right")
+ax.axhline(32.17, color=ZERO, linestyle="--", linewidth=1)
+ax.text(62.3, 32.6, "pt-448 原廠 32.2", fontsize=9.5, color=INK2)
+ax.set_xlabel("TextVQA（訓練過的任務）")
+ax.set_ylabel("OK-VQA（沒訓練過的任務）")
+ax.set_xlim(62, 70)
+ax.set_ylim(28, 46)
+ax.set_title("KD 讓模型同時保有訓練任務的成績與泛化能力")
+fig.tight_layout()
+save(fig, "fig7_indomain_vs_heldout.png")

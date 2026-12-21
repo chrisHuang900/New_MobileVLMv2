@@ -26,6 +26,10 @@ OKVQA = "lmms-lab-encoder/OK-VQA"     # val2014: 5,046 questions needing outside
 # PaliGemma pt checkpoints were pretrained with these task prefixes.
 VQA_PROMPT = "answer en {question}"
 CAPTION_PROMPT = "caption en"
+OCR_PROMPT = "ocr"
+# Full-page OCR targets are cut to whole words within this many characters (~60 tokens): dense reading
+# supervision without letting these samples dominate the token-averaged loss (QA answers are 1-6 tokens).
+OCR_CHARS = 200
 
 
 def _mode(answers):
@@ -69,6 +73,28 @@ def _docvqa(split, mode):
             answer=row["answers"][0].strip() if mode == "train" else None,
             refs=row["answers"],
         ))
+    return items
+
+
+def _ocr_text(ocr_results, max_chars=OCR_CHARS):
+    """DocVQA's own OCR lines in reading order, cut at a word boundary within max_chars."""
+    text = " ".join(" ".join(line["text"] for line in ocr_results["lines"]).split())
+    return text if len(text) <= max_chars else text[:max_chars + 1].rsplit(" ", 1)[0]
+
+
+def _docvqa_ocr(split):
+    """One 'ocr' sample per unique DocVQA page, target = the dataset's OCR text (no extra labels needed)."""
+    ds = load_dataset(DOCVQA, split=split).select_columns(["ocr_results", "other_metadata"])
+    images = _HFImages(DOCVQA, split)
+    items, seen = [], set()
+    for i, row in enumerate(ds):
+        page = row["other_metadata"]["image"]
+        text = _ocr_text(row["ocr_results"])
+        if page in seen or not text:
+            continue
+        seen.add(page)
+        items.append(dict(uid=f"dococr:{page}", task="dococr", image_ref=(images, i), prompt=OCR_PROMPT,
+                          answer=text, refs=[text]))
     return items
 
 
@@ -145,7 +171,8 @@ def _subsample(items, n, seed):
 
 
 def build_train_items(data_cfg):
-    """data_cfg: {seed, coco_root, textvqa: N|null, docvqa: N|null, coco: N|null} (null = all, 0 = skip)."""
+    """data_cfg: {seed, coco_root, textvqa: N|null, docvqa: N|null, coco: N|null, docvqa_ocr: N|null}
+    (null = all, 0 = skip; docvqa_ocr defaults to 0 so older configs and their teacher targets are unchanged)."""
     seed = data_cfg.get("seed", 0)
     items = []
     if data_cfg.get("textvqa", None) != 0:
@@ -154,6 +181,8 @@ def build_train_items(data_cfg):
         items += _subsample(_docvqa("train", "train"), data_cfg.get("docvqa"), seed)
     if data_cfg.get("coco", None) != 0:
         items += _subsample(_coco(["train", "restval"], "train", data_cfg["coco_root"], seed), data_cfg.get("coco"), seed)
+    if data_cfg.get("docvqa_ocr", 0) != 0:
+        items += _subsample(_docvqa_ocr("train"), data_cfg.get("docvqa_ocr"), seed)
     random.Random(seed).shuffle(items)
     return items
 

@@ -1,0 +1,5 @@
+# K: J + mix-teacher KD (D3's weights). On OCR pages the teacher supervises ~60 tokens per image instead of 1-6,
+# so this tests whether KD matters once its signal is dense. Compare with J and D3.
+base: d3_ldpv2_mixkd.yaml
+output_dir: outputs/k_ldpv2_ocr_mixkd
+data: {docvqa_ocr: null}
