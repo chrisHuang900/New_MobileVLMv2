@@ -2,3 +2,4 @@
 base: d3_ldpv2_mixkd.yaml
 output_dir: outputs/m_ldpv2_mlp_mixkd
 projector_mlp: true
+train: {save_every: 200}       # the training machine keeps rebooting: lose at most ~200 steps

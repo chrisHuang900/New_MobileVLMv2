@@ -34,7 +34,7 @@ if [ ! -f outputs/teacher_mix448/ocr_done ]; then
 fi
 
 train_and_eval j_ldpv2_ocr
-train_and_eval k_ldpv2_ocr_mixkd
+[ "${SKIP_K:-0}" = 1 ] || train_and_eval k_ldpv2_ocr_mixkd   # SKIP_K=1: J only (K can be run later)
 
 python significance.py c_ldpv2:j_ldpv2_ocr j_ldpv2_ocr:k_ldpv2_ocr_mixkd d3_ldpv2_mixkd:k_ldpv2_ocr_mixkd \
     c_ldpv2:k_ldpv2_ocr_mixkd --tasks $TASKS --out outputs/significance_round10.json 2>&1 \
@@ -42,7 +42,10 @@ python significance.py c_ldpv2:j_ldpv2_ocr j_ldpv2_ocr:k_ldpv2_ocr_mixkd d3_ldpv
 python - <<'PY' 2>&1 | tee logs/score_table_round10.txt
 import json
 for m in ["b_448", "c_ldpv2", "d2_ldpv2_fullkd", "d3_ldpv2_mixkd", "j_ldpv2_ocr", "k_ldpv2_ocr_mixkd", "a_224"]:
-    d = json.load(open(f"outputs/{m}/eval/summary.json"))
+    try:
+        d = json.load(open(f"outputs/{m}/eval/summary.json"))
+    except FileNotFoundError:
+        continue
     print(m.ljust(20), *[f"{d[t]['score']:8.2f}" if t in d else "       -" for t in ("textvqa", "docvqa", "chartqa")])
 PY
 echo "ROUND 10 DONE"

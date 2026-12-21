@@ -4,3 +4,4 @@
 base: c_ldpv2.yaml
 output_dir: outputs/m_ldpv2_mlp
 projector_mlp: true
+train: {save_every: 200}       # the training machine keeps rebooting: lose at most ~200 steps
