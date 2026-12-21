@@ -35,7 +35,7 @@ def build_model(cfg, dtype=None):
     """Base PaliGemma2 with the projector the config asks for (no LoRA yet).
 
     cfg keys: base_model, projector ('original' | 'ldpv2'), visual_tokens, downsample ('avgpool' | 'unshuffle'),
-    warm_start, attn_implementation.
+    projector_mlp (LDP-v2's Linear-GELU-Linear as a residual branch), warm_start, attn_implementation.
     """
     dtype = dtype or DTYPES[cfg.get("base_dtype", "float32")]
     model = PaliGemmaForConditionalGeneration.from_pretrained(
@@ -50,7 +50,7 @@ def build_model(cfg, dtype=None):
         vc = model.config.vision_config
         new = LDPv2Projector(old.linear.in_features, old.linear.out_features, cfg["visual_tokens"],
                              downsample=cfg.get("downsample", "avgpool"),
-                             in_tokens=(vc.image_size // vc.patch_size) ** 2)
+                             in_tokens=(vc.image_size // vc.patch_size) ** 2, mlp=cfg.get("projector_mlp", False))
         if cfg.get("warm_start", True):
             new.warm_start(old)
         model.model.multi_modal_projector = new.to(dtype)

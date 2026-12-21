@@ -1,0 +1,4 @@
+# M-KD: M + mix-teacher KD (same weights as D3; same data, so D3's teacher targets are reused). Compare with M and D3.
+base: d3_ldpv2_mixkd.yaml
+output_dir: outputs/m_ldpv2_mlp_mixkd
+projector_mlp: true

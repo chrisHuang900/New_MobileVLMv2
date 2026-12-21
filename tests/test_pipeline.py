@@ -153,6 +153,21 @@ p_un.warm_start(orig)
 diff = (p_avg(feats) - p_un(feats)).abs().max().item()
 print("unshuffle vs avgpool warm start max diff:", diff)
 assert diff < 1e-5, diff
+# MLP branch (zero-initialised last layer): identical to plain LDP-v2 at step 0.
+p_mlp = LDPv2Projector(32, 64, 16, mlp=True)
+p_mlp.warm_start(orig)
+diff = (p_avg(feats) - p_mlp(feats)).abs().max().item()
+print("mlp vs plain warm start max diff:", diff)
+assert diff < 1e-6, diff
+mlp_cfg = dict(copy.deepcopy(student_cfg), projector_mlp=True, output_dir=os.path.join(work, "mlp"))
+mlp_cfg["train"].update(max_steps=6)
+train.main(mlp_cfg, items)
+w = load_file(os.path.join(work, "mlp", "final", "adapter_model.safetensors"))
+last = [v for k, v in w.items() if "mlp.2.weight" in k]
+assert last and last[0].any(), "MLP branch did not train"
+evaluate.main(mlp_cfg, os.path.join(work, "mlp", "final"), ["textvqa"], None, 4,
+              os.path.join(work, "mlp"), items_by_task={"textvqa": eval_items["textvqa"]})
+print("mlp branch OK")
 unshuf_cfg = dict(copy.deepcopy(student_cfg), downsample="unshuffle", output_dir=os.path.join(work, "unshuffle"))
 unshuf_cfg["train"]["max_steps"] = 2
 train.main(unshuf_cfg, items)

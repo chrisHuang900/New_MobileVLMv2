@@ -14,6 +14,12 @@ downsample="unshuffle" replaces the fixed average pooling with pixel unshuffle
 downsampling together. Average pooling discards the differences between
 neighbouring patches (fine text strokes); here the Linear can learn to keep them.
 Warm start uses [W/4, W/4, W/4, W/4], which equals the avgpool path exactly.
+
+mlp=True adds MobileVLM V2's nonlinearity: the paper's feature transform is Linear -> GELU -> Linear, applied per
+token before pooling. A single Linear commutes with average pooling (W @ mean(x) == mean(W @ x)), so on its own it
+cannot change what pooling throws away; a nonlinearity before the pooling can encode within-block differences in a
+form that survives averaging. To keep the warm start the MLP is a residual branch,
+linear(x) + mlp(x), with mlp's last layer zero-initialised (step 0 output unchanged).
 """
 import math
 
@@ -24,7 +30,7 @@ import torch.nn.functional as F
 
 class LDPv2Projector(nn.Module):
     def __init__(self, in_dim: int, out_dim: int, out_tokens: int = 256, downsample: str = "avgpool",
-                 in_tokens: int = None):
+                 in_tokens: int = None, mlp: bool = False):
         super().__init__()
         side = math.isqrt(out_tokens)
         assert side * side == out_tokens, f"out_tokens must be a square number, got {out_tokens}"
@@ -39,6 +45,8 @@ class LDPv2Projector(nn.Module):
             self.k = side_in // side
         # Named `linear` like PaliGemmaMultiModalProjector so its weights load 1:1 (avgpool mode).
         self.linear = nn.Linear(in_dim * self.k * self.k, out_dim, bias=True)
+        self.mlp = nn.Sequential(nn.Linear(in_dim * self.k * self.k, out_dim), nn.GELU(),
+                                 nn.Linear(out_dim, out_dim)) if mlp else None
         self.peg = nn.Conv2d(out_dim, out_dim, kernel_size=3, padding=1, groups=out_dim, bias=True)
 
     @torch.no_grad()
@@ -50,6 +58,12 @@ class LDPv2Projector(nn.Module):
         self.linear.bias.copy_(b)
         nn.init.zeros_(self.peg.weight)
         nn.init.zeros_(self.peg.bias)
+        if self.mlp is not None:
+            nn.init.zeros_(self.mlp[2].weight)
+            nn.init.zeros_(self.mlp[2].bias)
+
+    def _project(self, x):
+        return self.linear(x) if self.mlp is None else self.linear(x) + self.mlp(x)
 
     def forward(self, image_features: torch.Tensor) -> torch.Tensor:
         # image_features: [B, N, in_dim] from SigLIP, N = side_in ** 2
@@ -58,10 +72,10 @@ class LDPv2Projector(nn.Module):
             s, k = self.out_side, self.k
             # [B, s*k, s*k, C] -> [B, s, s, k*k*C]; the k*k block is laid out (row, col) then channels.
             x = image_features.reshape(b, s, k, s, k, c).permute(0, 1, 3, 2, 4, 5).reshape(b, s * s, k * k * c)
-            x = self.linear(x).transpose(1, 2).reshape(b, -1, s, s)
+            x = self._project(x).transpose(1, 2).reshape(b, -1, s, s)
             x = x + self.peg(x)
             return x.flatten(2).transpose(1, 2)
-        x = self.linear(image_features)
+        x = self._project(image_features)
         b, n, c = x.shape
         side_in = math.isqrt(n)
         x = x.transpose(1, 2).reshape(b, c, side_in, side_in)

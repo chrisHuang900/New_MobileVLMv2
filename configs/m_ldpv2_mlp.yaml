@@ -1,0 +1,6 @@
+# M: C with MobileVLM V2's two-layer MLP (Linear-GELU-Linear) as a zero-initialised residual branch, so the
+# warm start is unchanged. A single Linear commutes with average pooling; the MLP's nonlinearity is what lets
+# the projector encode detail before pooling. Compare with C.
+base: c_ldpv2.yaml
+output_dir: outputs/m_ldpv2_mlp
+projector_mlp: true
