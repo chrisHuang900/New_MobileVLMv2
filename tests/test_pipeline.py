@@ -129,7 +129,9 @@ eval_items["pope"] = [dict(it, uid=f"pope:{i}", task="pope", prompt="answer en i
                       for i, it in enumerate(items)]
 eval_items["chartqa"] = [dict(it, uid=f"chartqa:{i}", task="chartqa", refs=[str(i)]) for i, it in enumerate(eval_items["textvqa"])]
 eval_items["gqa"] = [dict(it, uid=f"gqa:{i}", task="gqa", refs=["blue"]) for i, it in enumerate(eval_items["textvqa"])]
-all_tasks = ["textvqa", "docvqa", "coco", "pope", "chartqa", "gqa"]
+eval_items["dococr"] = [dict(it, uid=f"dococr:p{i}.png", task="dococr", prompt="ocr", refs=[f"page {i} total 12 dollars"])
+                        for i, it in enumerate(eval_items["textvqa"])]
+all_tasks = ["textvqa", "docvqa", "coco", "pope", "chartqa", "gqa", "dococr"]
 evaluate.main(student_cfg, os.path.join(work, "student", "final"), all_tasks, None, 4,
               os.path.join(work, "student"), items_by_task=eval_items)
 summary = json.load(open(os.path.join(work, "student", "eval", "summary.json")))
@@ -138,6 +140,12 @@ assert set(summary) == set(all_tasks)
 import significance  # noqa: E402
 
 assert len(significance.per_sample(work, "student", "chartqa")) == len(eval_items["chartqa"])
+assert len(significance.per_sample(work, "student", "dococr")) == len(eval_items["dococr"])
+eff = summary["dococr"]["efficiency"]
+assert eff["avg_output_tokens"] > 0 and eff["latency_ms_per_sample"] > 0, eff
+import score_table  # noqa: E402
+
+score_table.main(["student", "student"], all_tasks, work)
 pope = json.load(open(os.path.join(work, "student", "eval", "pope.json")))["details"]
 assert set(pope) == {"random", "popular", "average"}, pope
 

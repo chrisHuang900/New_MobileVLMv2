@@ -54,7 +54,9 @@ def main(cfg, items=None):
         with open(os.path.join(kd["teacher_dir"], "meta.json")) as f:
             meta = json.load(f)
         # The teacher targets are only valid for the exact same samples and answer text.
-        assert meta["data"] == cfg["data"], f"teacher was extracted with data={meta['data']}, student uses {cfg['data']}"
+        # A teacher dir may hold extra OCR pages (round 10); they only add samples, so a student without them still matches.
+        t_data = {k: v for k, v in meta["data"].items() if k != "docvqa_ocr" or "docvqa_ocr" in cfg["data"]}
+        assert t_data == cfg["data"], f"teacher was extracted with data={meta['data']}, student uses {cfg['data']}"
         if kd.get("hidden_weight", 0) > 0:
             hidden_rows = [meta["hidden_layers"].index(layer) for layer in kd["hidden_layers"]]
     dl = DataLoader(

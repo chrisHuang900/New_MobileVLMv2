@@ -14,7 +14,7 @@ import os
 
 import numpy as np
 
-from mobilevlm.metrics import anls, chartqa_relaxed, cider, gqa_match, pope_yes, vqa_accuracy
+from mobilevlm.metrics import anls, chartqa_relaxed, cider, gqa_match, ocr_clip, pope_yes, rouge_l, vqa_accuracy
 
 DEFAULT_PAIRS = [
     "a_224:c_ldpv2",                    # LDP-v2 vs low resolution, same 256 tokens
@@ -58,6 +58,8 @@ def per_sample(root, name, task):
         return {p["uid"]: vqa_accuracy(p["pred"], p["refs"]) * 100 for p in preds}
     if task == "docvqa":
         return {p["uid"]: anls(p["pred"], p["refs"]) * 100 for p in preds}
+    if task == "dococr":
+        return {p["uid"]: rouge_l(ocr_clip(p["pred"], p["refs"][0]), p["refs"][0]) * 100 for p in preds}
     if task == "chartqa":
         return {p["uid"]: chartqa_relaxed(p["pred"], p["refs"][0]) * 100 for p in preds}
     if task == "gqa":

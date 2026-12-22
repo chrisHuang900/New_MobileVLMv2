@@ -30,6 +30,7 @@ OCR_PROMPT = "ocr"
 # Full-page OCR targets are cut to whole words within this many characters (~60 tokens): dense reading
 # supervision without letting these samples dominate the token-averaged loss (QA answers are 1-6 tokens).
 OCR_CHARS = 200
+DOCOCR_PAGES = 500
 
 
 def _mode(answers):
@@ -202,6 +203,8 @@ def build_eval_items(task, coco_root=None, limit=None):
         items = _gqa()
     elif task == "okvqa":
         items = _okvqa()
+    elif task == "dococr":  # long-output reading test: first DOCOCR_PAGES validation pages, no model trained on them
+        items = [dict(it, answer=None) for it in _docvqa_ocr("validation")[:DOCOCR_PAGES]]
     else:
         raise ValueError(f"unknown task {task}")
     return items[:limit] if limit else items

@@ -1,4 +1,7 @@
-"""TextVQA accuracy (EvalAI normalisation), DocVQA ANLS, COCO CIDEr-D, ChartQA relaxed accuracy, GQA exact match."""
+"""TextVQA accuracy (EvalAI normalisation), DocVQA ANLS, COCO CIDEr-D, ChartQA relaxed accuracy, GQA exact match,
+and BLEU-4 / ROUGE-L / CER for the long-output page OCR task."""
+import collections
+import math
 import re
 import shutil
 import statistics
@@ -139,3 +142,56 @@ def chartqa_relaxed(pred, gold):
 
 def gqa_match(pred, gold):
     return float(vqa_normalize(pred) == vqa_normalize(gold))
+
+
+def _words(text):
+    return " ".join(text.lower().split()).split()
+
+
+def ocr_clip(pred, gold):
+    """The gold OCR is only the first part of the page, so text a model reads beyond it is not an error:
+    compare the prediction's first len(gold) words."""
+    return " ".join(_words(pred)[:len(_words(gold))])
+
+
+def rouge_l(pred, gold):
+    """ROUGE-L F1 on words (longest common subsequence)."""
+    p, g = _words(pred), _words(gold)
+    if not p or not g:
+        return 0.0
+    prev = [0] * (len(g) + 1)
+    for a in p:
+        cur = [0]
+        for j, b in enumerate(g, 1):
+            cur.append(prev[j - 1] + 1 if a == b else max(prev[j], cur[j - 1]))
+        prev = cur
+    lcs = prev[-1]
+    if lcs == 0:
+        return 0.0
+    precision, recall = lcs / len(p), lcs / len(g)
+    return 2 * precision * recall / (precision + recall)
+
+
+def cer(pred, gold):
+    """Character error rate: edit distance / gold length (lower is better; can exceed 1)."""
+    p, g = " ".join(_words(pred)), " ".join(_words(gold))
+    return _levenshtein(p, g) / max(len(g), 1)
+
+
+def corpus_bleu(preds, golds, n_max=4):
+    """Corpus BLEU-4 (single reference, uniform weights, brevity penalty) x 100."""
+    match, total = [0] * n_max, [0] * n_max
+    p_len = g_len = 0
+    for pred, gold in zip(preds, golds):
+        p, g = _words(pred), _words(gold)
+        p_len, g_len = p_len + len(p), g_len + len(g)
+        for n in range(1, n_max + 1):
+            pc = collections.Counter(tuple(p[i:i + n]) for i in range(len(p) - n + 1))
+            gc = collections.Counter(tuple(g[i:i + n]) for i in range(len(g) - n + 1))
+            match[n - 1] += sum(min(c, gc[k]) for k, c in pc.items())
+            total[n - 1] += max(len(p) - n + 1, 0)
+    if min(match) == 0:
+        return 0.0
+    log_p = sum(math.log(m / t) for m, t in zip(match, total)) / n_max
+    bp = 1.0 if p_len > g_len else math.exp(1 - g_len / max(p_len, 1))
+    return 100 * bp * math.exp(log_p)
