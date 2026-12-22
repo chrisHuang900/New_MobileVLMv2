@@ -49,11 +49,13 @@ DEFAULT_PAIRS = [
 ]
 
 
-def per_sample(root, name, task):
+def per_sample(root, name, task, keep=None):
     path = os.path.join(root, name, "eval", f"{task}.json")
     if not os.path.exists(path):
         return None
     preds = json.load(open(path))["predictions"]
+    if keep is not None:
+        preds = [p for p in preds if p["uid"] in keep]
     if task in ("textvqa", "okvqa"):
         return {p["uid"]: vqa_accuracy(p["pred"], p["refs"]) * 100 for p in preds}
     if task == "docvqa":
@@ -93,6 +95,9 @@ def main(pairs, tasks, root, n_boot, seed):
                 print(f"skip {y} - {x} [{task}]: eval file missing")
                 continue
             uids = sorted(set(sx) & set(sy))
+            if task == "coco" and len(uids) < max(len(sx), len(sy)):
+                # CIDEr's IDF comes from the scored image set: rescore both models on the shared images only
+                sx, sy = (per_sample(root, n, task, set(uids)) for n in (x, y))
             diff, lo, hi, p = paired_bootstrap(np.array([sx[u] for u in uids]), np.array([sy[u] for u in uids]),
                                                n_boot, rng)
             rows.append(dict(pair=f"{y} - {x}", task=task, n=len(uids), diff=diff, ci_low=lo, ci_high=hi, p=p))
