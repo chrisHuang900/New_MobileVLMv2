@@ -230,3 +230,32 @@ ax.set_ylim(28, 46)
 ax.set_title("KD 讓模型同時保有訓練任務的成績與泛化能力")
 fig.tight_layout()
 save(fig, "fig7_indomain_vs_heldout.png")
+
+# 8. The 2x2 with the paper's two-layer MLP: {224, LDP-v2 + MLP} x {CE, mix-teacher KD}. Bars start at 0.
+groups = ["DocVQA", "ChartQA（未訓練）", "GQA（未訓練）", "POPE F1（1,000 題）"]
+bars = [
+    ("224（A）", ORANGE, None, [40.56, 27.64, 36.44, 88.21]),
+    ("224 + KD（A-mixKD）", ORANGE, "//", [40.76, 29.16, 44.32, 88.67]),
+    ("LDP-v2 + MLP（M）", BLUE, None, [50.60, 34.80, 36.56, 83.64]),
+    ("LDP-v2 + MLP + KD（M-KD）", BLUE, "//", [51.14, 36.84, 44.12, 86.99]),
+]
+kd_gain = [("+0.2", "+0.5"), ("+1.5*", "+2.0*"), ("+7.9*", "+7.6*"), ("+0.5", "+3.4*")]
+fig, axes = plt.subplots(1, 4, figsize=(14, 4.6))
+for gi, (ax, g) in enumerate(zip(axes, groups)):
+    for bi, (lab, color, hatch, vals) in enumerate(bars):
+        ax.bar(bi, vals[gi], width=0.78, color=SURFACE if hatch else color, edgecolor=color, hatch=hatch,
+               linewidth=2, label=lab)
+        ax.text(bi, vals[gi] + 1, f"{vals[gi]:.1f}", ha="center", va="bottom", fontsize=10, color=INK)
+    for x, label in ((0.5, kd_gain[gi][0]), (2.5, kd_gain[gi][1])):
+        ax.text(x, -0.1, f"KD {label}", ha="center", fontsize=10, color=INK2, transform=ax.get_xaxis_transform())
+    ax.set_title(g)
+    ax.set_xticks([])
+    ax.set_ylim(0, 100 if gi == 3 else 62)
+handles, labels = axes[0].get_legend_handles_labels()
+fig.legend(handles, labels, loc="upper left", bbox_to_anchor=(0.01, 0.92), ncol=4, fontsize=10.5)
+fig.suptitle("加上論文的兩層 MLP 後：蒸餾對 LDP-v2 的幫助不小於 224，且在 ChartQA、POPE 顯著", x=0.01, ha="left",
+             fontsize=15, fontweight="bold", color=INK)
+fig.tight_layout(rect=(0, 0.04, 1, 0.88))
+fig.text(0.01, -0.01, "下方數字為 KD 帶來的差距（* p < 0.05，配對 bootstrap）；POPE 以 1,000 題子集的 F1 呈現、以逐題準確率檢定。單一隨機種子。",
+         fontsize=10, color=INK2)
+save(fig, "fig8_mlp_2x2.png")
